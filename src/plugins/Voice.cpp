@@ -25,18 +25,19 @@ static Layout voiceLayout() {
     addFloat(l, "air", "Air", -12, 12, 0, "dB");
     addFloat(l, "warmth", "Chaleur", 0, 100, 0, "%", 0);
     addBool(l, "comp_on", "Compresseur", true);
-    addFloat(l, "comp", "Seuil du compresseur", -50, 0, -24, "dB", 0);
-    addFloat(l, "ratio", "Ratio", 1, 12, 3, ": 1", 1, 3.5f);
-    addChoice(l, "comp_style", "Style du compresseur", {"Voix", "Doux", "Punch", String::fromUTF8("Serré")}, 0);
-    addFloat(l, "comp_attack", "Attaque du compresseur", 0.5f, 80, 6, "ms", 1, 10);
+    addFloat(l, "comp", "Seuil du compresseur", -50, 0, -20, "dB", 0);
+    addFloat(l, "ratio", "Ratio", 1, 12, 2, ": 1", 1, 3.5f);
+    addChoice(l, "comp_style", "Style du compresseur", {"Voix", "Doux", "Punch", String::fromUTF8("Serré")}, 2);
+    addFloat(l, "comp_attack", "Attaque du compresseur", 0.5f, 80, 15, "ms", 1, 10);
     addFloat(l, "comp_release", "Relâchement du compresseur", 20, 1000, 120, "ms", 0, 150);
     addFloat(l, "comp_mix", "Mélange du compresseur", 0, 100, 100, "%", 0);
-    addFloat(l, "makeup", "Gain du compresseur", 0, 24, 4, "dB");
+    addFloat(l, "makeup", "Gain du compresseur", 0, 24, 2, "dB");
     addBool(l, "radio_on", "Radio", true);
     addFloat(l, "density", "Densité", 0, 100, 75, "%", 0);
     addFloat(l, "body", "Corps", 0, 100, 60, "%", 0);
     addFloat(l, "shine", "Brillance", 0, 100, 55, "%", 0);
-    addFloat(l, "power", "Puissance", 0, 12, 6, "dB");
+    addFloat(l, "impact", "Impact", 0, 100, 75, "%", 0);
+    addFloat(l, "power", "Puissance", 0, 12, 4, "dB");
     for (int b = 1; b <= 4; ++b) addFloat(l, ("trim" + String(b)).toRawUTF8(), ("Bande " + String(b)).toRawUTF8(), -12, 12, 0, "dB");
     addFloat(l, "output", "Sortie", -24, 12, 0, "dB");
     addFloat(l, "ceiling", "Plafond", -12, 0, -2, "dB");
@@ -48,13 +49,14 @@ static std::vector<Preset> voicePresets() {
     const auto n = [](const char* text) { return String::fromUTF8(text); };
     return {
         {n("Radio FM"), {}},
-        {n("Radio de nuit : grave et intime"), {{"density", 80}, {"body", 90}, {"shine", 35}, {"power", 5}, {"warmth", 30}, {"lowcut", 55}, {"presence", -1}}},
-        {n("Animateur matinale : ça claque"), {{"density", 95}, {"body", 45}, {"shine", 80}, {"power", 9}, {"comp_style", 3}, {"presence", 2}, {"deess", 70}}},
-        {n("Bande-annonce de cinéma"), {{"density", 90}, {"body", 100}, {"shine", 50}, {"power", 7}, {"warmth", 45}, {"low", 3}, {"lowcut", 45}}},
+        {n("Impact maximum"), {{"impact", 100}, {"density", 65}, {"body", 65}, {"shine", 75}, {"power", 2}, {"presence", 1.5f}, {"comp_attack", 25}}},
+        {n("Radio de nuit : grave et intime"), {{"density", 80}, {"body", 90}, {"shine", 35}, {"power", 3}, {"impact", 45}, {"warmth", 30}, {"lowcut", 55}, {"presence", -1}}},
+        {n("Animateur matinale : ça claque"), {{"density", 95}, {"body", 45}, {"shine", 80}, {"power", 7}, {"impact", 90}, {"comp_style", 3}, {"comp_attack", 8}, {"presence", 2}, {"deess", 70}}},
+        {n("Bande-annonce de cinéma"), {{"density", 90}, {"body", 100}, {"shine", 50}, {"power", 5}, {"warmth", 45}, {"low", 3}, {"lowcut", 45}}},
         {n("Pièce bruyante, son radio"), {{"denoise", 100}, {"gate", -42}, {"gate_release", 120}, {"lowcut", 100}, {"density", 60}}},
-        {n("Discord : voix claire"), {{"radio_on", 0}, {"presence", 2.5f}, {"air", 1.5f}, {"low", -1.5f}}},
+        {n("Discord : voix claire"), {{"radio_on", 0}, {"comp_style", 0}, {"comp_attack", 6}, {"comp", -24}, {"ratio", 3}, {"makeup", 4}, {"presence", 2.5f}, {"air", 1.5f}, {"low", -1.5f}}},
         {n("Naturel, délai minimum"), {{"radio_on", 0}, {"denoise_on", 0}, {"comp_style", 1}, {"comp", -20}, {"ratio", 2}, {"makeup", 2}, {"deess", 30}}},
-        {n("Chant sur la musique"), {{"radio_on", 0}, {"denoise_on", 0}, {"gate_on", 0}, {"comp", -26}, {"ratio", 3.5f}, {"makeup", 6}, {"air", 3}, {"warmth", 20}}},
+        {n("Chant sur la musique"), {{"radio_on", 0}, {"denoise_on", 0}, {"gate_on", 0}, {"comp_style", 0}, {"comp_attack", 6}, {"comp", -26}, {"ratio", 3.5f}, {"makeup", 6}, {"air", 3}, {"warmth", 20}}},
     };
 }
 
@@ -91,6 +93,7 @@ dsp::VoiceParams VoiceProcessor::params() const {
     p.density = value("density") * 0.01f;
     p.body = value("body") * 0.01f;
     p.shine = value("shine") * 0.01f;
+    p.impact = value("impact") * 0.01f;
     p.powerDb = value("power");
     p.trimDb = {value("trim1"), value("trim2"), value("trim3"), value("trim4")};
     p.deessHz = value("deess_freq");
@@ -246,6 +249,7 @@ public:
         comp_.setFooter(std::make_unique<ui::Row>(std::move(style), 130, own(compBar_ = new ui::ReductionBar(20.0f))));
         radio_.setToggle(p, "radio_on");
         radio_.addKnob(p, "density", "Densité");
+        radio_.addKnob(p, "impact", "Impact");
         radio_.addKnob(p, "body", "Corps");
         radio_.addKnob(p, "shine", "Brillance");
         radio_.addKnob(p, "power", "Puissance");

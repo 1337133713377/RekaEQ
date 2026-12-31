@@ -85,7 +85,7 @@ private:
 struct MusicParams {
     float karaoke = 0; // 0 à 1
     bool enhanceOn = true;
-    float bass = 0, punch = 0, clarity = 0, density = 0; // 0 à 1
+    float bass = 0, punch = 0, clarity = 0, density = 0, impact = 0, sub = 0; // 0 à 1
     std::array<float, broadcastBands> trimDb{};
     float inputDb = 0, lowCutHz = 30;
     bool levelOn = true;
@@ -113,10 +113,12 @@ public:
         karaoke_.prepare(sampleRate);
         karaokeAmount_.prepare(sampleRate, 30.0f);
         karaokeCoef_ = onePole(300.0f, sampleRate);
+        subOctave_.prepare(sampleRate);
+        clipper_.prepare();
         bassHarmonics_.prepare(sampleRate, 35.0, 110.0, 90.0, 380.0);
         highHarmonics_.prepare(sampleRate, 3500.0, 7500.0, 7000.0, 17000.0);
         monoBass_.set(Coefs::make(FilterType::LowCut, sampleRate, 110.0, 0.707, 0.0));
-        for (auto* s : {&enhance_, &bass_, &punch_, &clarity_, &densityAmount_}) s->prepare(sampleRate, 25.0f);
+        for (auto* s : {&enhance_, &bass_, &punch_, &clarity_, &densityAmount_, &impact_, &subAmount_}) s->prepare(sampleRate, 25.0f);
         for (auto* s : {&input_, &output_, &width_, &duckRange_}) s->prepare(sampleRate, 20.0f);
         reset();
     }
@@ -124,6 +126,7 @@ public:
         ducker_.reset();
         leveler_.reset();
         limiter_.reset();
+        clipper_.reset();
         cut_.reset();
         resetEnhancer();
         karaoke_.reset();
@@ -131,7 +134,7 @@ public:
         duck_ = 0.0f;
         fresh_ = true;
     }
-    int latency() const { return limiter_.latency(); }
+    int latency() const { return Oversampler::latency + limiter_.latency(); }
 
     // voiceDb : niveau de la voix pendant ce bloc.
     void process(float* left, float* right, int count, const MusicParams& p, float voiceDb) {
@@ -148,6 +151,8 @@ public:
             punch_.snap(p.punch);
             clarity_.snap(p.clarity);
             densityAmount_.snap(p.density);
+            impact_.snap(p.impact);
+            subAmount_.snap(p.sub);
             fresh_ = false;
         }
         ducker_.set(p.thresholdDb, p.attackMs, p.holdMs, p.releaseMs);
@@ -178,6 +183,9 @@ public:
             const float mid = 0.5f * (l + r) * g, side = 0.5f * (l - r) * g * width_.next(p.width);
             l = mid + side;
             r = mid - side;
+            // Une crête isolée (grosse caisse) est arrondie ici : le limiteur, lui, aurait baissé tout le morceau avec elle.
+            const float clip = enhance_.value(), scale = 1.0f / ceiling;
+            clipper_.process(l, r, [&](float x) { return clip < 1.0e-4f ? x : x + clip * (softClip(x * scale, 0.65f) * ceiling - x); });
             limiter_.process(l, r, ceiling);
             meters_.duckDb = reduction;
             meters_.levelDb = level;
@@ -194,6 +202,7 @@ private:
     void resetEnhancer() {
         density_.reset();
         bassHarmonics_.reset();
+        subOctave_.reset();
         highHarmonics_.reset();
         for (auto* f : {&monoBass_, &sub_, &air_}) f->reset();
     }
@@ -214,11 +223,14 @@ private:
             air_.set(matched(FilterType::HighShelf, rate_, 6000.0, 0.6, 8.0 * static_cast<double>(clarity)));
         }
         float l = left, r = right;
-        density_.process(l, r, densityAmount_.next(p.density), p.trimDb);
+        density_.process(l, r, densityAmount_.next(p.density), p.trimDb, impact_.next(p.impact));
         // Basses au centre : elles gardent toute leur force quand Discord passe le micro en mono.
         const float mid = 0.5f * (l + r), side = monoBass_.process(0, 0.5f * (l - r));
         l = mid + side;
         r = mid - side;
+        const float below = 1.6f * subAmount_.next(p.sub) * subOctave_.next(mid);
+        l += below;
+        r += below;
         bassHarmonics_.process(l, r, 1.2f * punch);
         highHarmonics_.process(l, r, 0.7f * clarity);
         l = air_.process(0, sub_.process(0, l));
@@ -231,9 +243,11 @@ private:
     Smooth karaokeAmount_;
     float karaokeCoef_ = 0.0f;
     MultibandDensity density_;
+    SubOctave subOctave_;
+    Oversampler clipper_;
     Harmonics bassHarmonics_, highHarmonics_;
     Biquad monoBass_, sub_, air_;
-    Smooth enhance_, bass_, punch_, clarity_, densityAmount_;
+    Smooth enhance_, bass_, punch_, clarity_, densityAmount_, impact_, subAmount_;
     bool enhancing_ = false;
 
     double rate_ = 48000.0;

@@ -60,6 +60,8 @@ ventilateur allumé et musique coupée. Choisis d'abord ton style (« Radio FM �
 
 **Son XXL** (REKA Music) :
 
+- **Impact** fait claquer les attaques : grosse caisse, caisse claire, percussions ;
+- **Sub** crée l'octave sous la basse. C'est pour **ton retour** : Discord l'efface, un bon casque ou un caisson la rend ;
 - **Basses** renforce le grave profond ; **Rondeur** ajoute ses harmoniques, qui s'entendent même sur un téléphone ou de petits
   écouteurs, là où le grave profond disparaît ;
 - **Clarté** recrée des aigus sur un morceau terne ou compressé ; **Densité** remplit le son sur quatre bandes.
@@ -67,10 +69,12 @@ ventilateur allumé et musique coupée. Choisis d'abord ton style (« Radio FM �
 - **Karaoké** efface le chant et garde la basse et la grosse caisse. Il enlève ce qui est au centre du morceau : le résultat dépend du
   mixage, et un enregistrement mono ne s'y prête pas.
 
+« Retour casque : impact maximum » est fait pour s'entendre dans ton casque. Le son part à l'identique sur Monitor et sur Discord.
+
 Dans Apple Music, active aussi **Réglages → Lecture → Lossless** et coupe l'**égalisation du volume** : REKA Music s'en charge.
 
 **Radio** (REKA Voice) met ta voix au même niveau de près ou de loin, équilibre ses crêtes, la compresse sur quatre bandes
-(**Densité**), lui donne du grave de proximité (**Corps**), de l'éclat (**Brillance**) et du volume (**Puissance**).
+(**Densité**), fait ressortir l'attaque des mots (**Impact**), lui donne du grave de proximité (**Corps**), de l'éclat (**Brillance**) et du volume (**Puissance**).
 
 Les quatre barres montrent ce que fait la densité, bande par bande. Glisse une barre pour la monter ou la baisser.
 

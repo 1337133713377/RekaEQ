@@ -27,7 +27,7 @@ struct VoiceParams {
     CompStyle compStyle = CompStyle::Voice;
     float warmth = 0; // 0 à 1
     bool radioOn = false;
-    float density = 0.7f, body = 0.5f, shine = 0.5f; // 0 à 1
+    float density = 0.7f, body = 0.5f, shine = 0.5f, impact = 0; // 0 à 1
     float powerDb = 6;
     std::array<float, broadcastBands> trimDb{};
     float outputDb = 0, ceilingDb = -2;
@@ -63,7 +63,7 @@ public:
         density_.prepare(sampleRate, voiceTuning);
         bodyHarmonics_.prepare(sampleRate, 70.0, 170.0, 110.0, 520.0);
         shineHarmonics_.prepare(sampleRate, 2500.0, 6500.0, 5500.0, 15000.0);
-        for (auto* s : {&agcMix_, &radioMix_, &densityAmount_, &body_, &shine_, &power_}) s->prepare(sampleRate, 25.0f);
+        for (auto* s : {&agcMix_, &radioMix_, &densityAmount_, &body_, &shine_, &power_, &impact_}) s->prepare(sampleRate, 25.0f);
         reset();
     }
 
@@ -99,6 +99,7 @@ public:
             densityAmount_.snap(p.density);
             body_.snap(p.body);
             shine_.snap(p.shine);
+            impact_.snap(p.impact);
             power_.snap(p.powerDb);
             fresh_ = false;
         }
@@ -221,7 +222,7 @@ private:
             l = f.process(0, l);
             r = f.process(1, r);
         }
-        density_.process(l, r, densityAmount_.next(p.density), p.trimDb);
+        density_.process(l, r, densityAmount_.next(p.density), p.trimDb, impact_.next(p.impact));
         bodyHarmonics_.process(l, r, 0.6f * body);
         shineHarmonics_.process(l, r, 0.4f * shine);
         const float power = toGain(2.0f + power_.next(p.powerDb)) /* 2 dB : ramène au niveau d'antenne */;
@@ -231,18 +232,12 @@ private:
         right += mix * (r - right);
     }
 
-    // Transparent jusqu'à -6 dB, puis arrondi vers 0 dB.
-    static float softClip(float x) {
-        const float a = std::abs(x);
-        return a <= 0.5f ? x : std::copysign(0.5f + 0.5f * std::tanh((a - 0.5f) * 2.0f), x);
-    }
-
     Leveler agc_;
     std::array<Biquad, 4> rotator_;
     MultibandDensity density_;
     Harmonics bodyHarmonics_, shineHarmonics_;
     Biquad bodyShelf_, shineShelf_;
-    Smooth agcMix_, radioMix_, densityAmount_, body_, shine_, power_;
+    Smooth agcMix_, radioMix_, densityAmount_, body_, shine_, power_, impact_;
     bool onAir_ = false;
 
     // Saturation douce : le gain au repos reste de 1, seules les crêtes s'arrondissent.

@@ -203,6 +203,12 @@ private:
     Smooth gain_;
 };
 
+// Arrondit les crêtes entre `from` et le plafond (1). En dessous, le son n'est pas touché.
+inline float softClip(float x, float from = 0.5f) {
+    const float a = std::abs(x);
+    return a <= from ? x : std::copysign(from + (1.0f - from) * std::tanh((a - from) / (1.0f - from)), x);
+}
+
 // Limiteur à anticipation. Le minimum glissant suivi d'une moyenne de même longueur garantit qu'aucun
 // échantillon ne dépasse le plafond, sans la distorsion d'un gain qui saute. La crête est mesurée entre les
 // échantillons : c'est là que le convertisseur, ou l'encodeur de Discord, sature.

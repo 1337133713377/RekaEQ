@@ -339,6 +339,7 @@ static void musicBassAndClarity() {
         p.punch = 0.6f;
         p.clarity = 0.5f;
         p.density = 0.4f;
+        p.impact = p.sub = 0.5f;
         out[k] = song();
         auto r = out[k];
         inBlocks(r.size(), [&](size_t pos, int n) { chain.process(&out[k][pos], &r[pos], n, p, -120.0f); });
@@ -382,6 +383,7 @@ static void radioVoiceIsDenseAndSteady() {
         chain.prepare(48000);
         VoiceParams p;
         p.radioOn = true;
+        p.impact = 0; // ici, la densité seule : l'impact creuse volontairement les écarts
         p.denoiseOn = false;
         auto l = fakeVoice(48000, 8.0);
         for (auto& x : l) x *= k == 0 ? 0.25f : 1.0f; // loin du micro, puis collé dessus : 12 dB d'écart
@@ -593,6 +595,48 @@ static void karaokeRemovesTheCentre() {
     CHECK(std::abs(change(70)) < 1);
 }
 
+// Un coup bref sur un son tenu : de combien il dépasse ce qui l'entoure, en dB.
+static float hitOver(const Buffer& b, size_t hit) { return rmsDb(b, hit, hit + 480) - rmsDb(b, hit - 9600, hit - 960); }
+
+static void impactSharpensAttacks() {
+    const size_t hit = 96000;
+    const auto beat = [&](double freq) {
+        auto b = sine(48000, freq, 0.05f, 3.0);
+        for (size_t i = 0; i < 3000; ++i) b[hit + i] *= 1.0f + 2.5f * static_cast<float>(std::exp(-static_cast<double>(i) / 900.0));
+        return b;
+    };
+    for (double freq : {90.0, 2500.0}) {
+        float over[2], sustained[2];
+        for (int k = 0; k < 2; ++k) {
+            MultibandDensity density;
+            density.prepare(48000, musicTuning);
+            auto l = beat(freq), r = l;
+            for (size_t i = 0; i < l.size(); ++i) density.process(l[i], r[i], 0.4f, {}, k == 0 ? 0.0f : 1.0f);
+            over[k] = hitOver(l, hit);
+            sustained[k] = rmsDb(l, 72000, 90000);
+        }
+        SHOW(over[1] - over[0]);
+        SHOW(sustained[1] - sustained[0]);
+        CHECK(over[1] - over[0] > 2.5f);
+        CHECK(std::abs(sustained[1] - sustained[0]) < 0.3f); // un son tenu n'est pas touché
+    }
+}
+
+static void subOctaveGoesDown() {
+    SubOctave sub;
+    sub.prepare(48000);
+    auto b = sine(48000, 80, 0.3f, 2.0);
+    for (auto& x : b) x = sub.next(x);
+    SHOW(at(b, 40, 48000));
+    SHOW(at(b, 80, 48000));
+    CHECK(at(b, 40, 48000) > -20.0f);
+    CHECK(at(b, 40, 48000) > at(b, 80, 48000) + 10.0f);
+    auto high = sine(48000, 400, 0.3f, 1.0); // rien à diviser : rien ne sort
+    sub.reset();
+    for (auto& x : high) x = sub.next(x);
+    CHECK(rmsDb(high, 24000) < -45.0f);
+}
+
 static void popFilterCatchesPlosives() {
     auto voice = fakeVoice(48000, 3.0);
     auto popped = voice;
@@ -639,6 +683,8 @@ int main() {
         {"saturation sans repliement", saturationDoesNotAlias},
         {"compresseur : styles", compressorStylesDiffer},
         {"karaoke", karaokeRemovesTheCentre},
+        {"impact", impactSharpensAttacks},
+        {"sub", subOctaveGoesDown},
         {"anti-pop", popFilterCatchesPlosives},
         {"lien voix", voiceLinkCarriesLevel},
     };

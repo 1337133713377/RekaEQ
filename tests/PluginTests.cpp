@@ -206,8 +206,10 @@ static void calibrationListens() {
     // Silence : rien n'est changé.
     const float gate = voice.value("gate");
     voice.startCalibration();
-    buffer.clear();
-    while (voice.calibrationProgress() < 1.0f) voice.processBlock(buffer, midi);
+    while (voice.calibrationProgress() < 1.0f) {
+        buffer.clear(); // à chaque bloc : le plugin y écrit sa sortie, qui repartirait en larsen
+        voice.processBlock(buffer, midi);
+    }
     CHECK(voice.finishCalibration().problem != reka::dsp::Calibration::Problem::None);
     CHECK(voice.value("gate") == gate);
 }
