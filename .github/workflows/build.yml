@@ -88,6 +88,26 @@ jobs:
             $run = Start-Process .\pluginval.exe -ArgumentList '--strictness-level', '10', '--validate-in-process', '--validate', "`"$plugin`"" -Wait -PassThru -NoNewWindow
             if ($run.ExitCode -ne 0) { throw "$name : pluginval $($run.ExitCode)" }
           }
+      - uses: actions/checkout@v4
+        with: { repository: 1337133713377/reka, path: reka }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Les plugins dans le vrai moteur de REKA
+        env: { QT_QPA_PLATFORM: offscreen }
+        run: |
+          $native = 'reka/reaper_mixer/native/reka-host'
+          cmake -S $native -B reka-build -A x64
+          cmake --build reka-build --config Release --parallel
+          if ($LASTEXITCODE -ne 0) { throw 'reka-host' }
+          $engine = 'reka/reaper_mixer/engine'
+          New-Item -ItemType Directory -Force "$engine/fake-voicemeeter" | Out-Null
+          Copy-Item reka-build/Release/reka-host.exe, reka-build/Release/reka-test-gain.dll $engine
+          Copy-Item reka-build/fake-voicemeeter/Release/VoicemeeterRemote64.dll "$engine/fake-voicemeeter"
+          Copy-Item tests/reka/test_bundle_dans_reka.py reka/reaper_mixer/tests
+          python -m pip install -q -r reka/reaper_mixer/requirements.txt pytest
+          cd reka/reaper_mixer
+          python -m pytest -q -x tests/test_bundle_dans_reka.py
+          if ($LASTEXITCODE -ne 0) { throw 'plugins dans REKA' }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
