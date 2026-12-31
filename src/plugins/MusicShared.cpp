@@ -10,6 +10,7 @@ void addMusicParameters(Layout& l, float defaultDuckDb) {
     addFloat(l, "punch", "Rondeur des basses", 0, 100, 50, "%", 0);
     addFloat(l, "clarity", "Clarté", 0, 100, 45, "%", 0);
     addFloat(l, "density", "Densité", 0, 100, 40, "%", 0);
+    addFloat(l, "karaoke", "Karaoké", 0, 100, 0, "%", 0);
     for (int b = 1; b <= 4; ++b) addFloat(l, ("trim" + String(b)).toRawUTF8(), ("Bande " + String(b)).toRawUTF8(), -12, 12, 0, "dB");
     addBool(l, "level_on", "Volume égalisé", true);
     addFloat(l, "target", "Volume visé", -36, -10, -17, "LUFS", 0);
@@ -34,6 +35,7 @@ dsp::MusicParams readMusicParameters(const RekaProcessor& p) {
     m.punch = p.value("punch") * 0.01f;
     m.clarity = p.value("clarity") * 0.01f;
     m.density = p.value("density") * 0.01f;
+    m.karaoke = p.value("karaoke") * 0.01f;
     m.trimDb = {p.value("trim1"), p.value("trim2"), p.value("trim3"), p.value("trim4")};
     m.levelOn = p.isOn("level_on");
     m.targetLufs = p.value("target");
@@ -57,6 +59,7 @@ ui::BandBars* setUpEnhancer(ui::Panel& panel, RekaProcessor& p) {
     panel.addKnob(p, "punch", "Rondeur");
     panel.addKnob(p, "clarity", "Clarté");
     panel.addKnob(p, "density", "Densité");
+    panel.addKnob(p, "karaoke", "Karaoké");
     auto* bars = new ui::BandBars(p);
     panel.setSide(std::unique_ptr<Component>(bars), 150);
     return bars;

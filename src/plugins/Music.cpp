@@ -21,14 +21,18 @@ static std::vector<Preset> musicPresets() {
         {n("Vieux morceau, son terne"), {{"bass", 50}, {"punch", 65}, {"clarity", 90}, {"density", 60}}},
         {n("Discord : fond discret"), {{"target", -26}, {"duck", 14}, {"bass", 30}, {"punch", 30}, {"clarity", 25}}},
         {n("Animateur radio"), {{"target", -18}, {"duck", 20}, {"attack", 25}, {"hold", 700}, {"release", 1400}, {"carve", 60}}},
-        {n("Karaoké : la musique reste"), {{"target", -20}, {"duck_on", 0}, {"ceiling", -3}}},
+        {n("Karaoké : chant effacé"), {{"karaoke", 100}, {"target", -20}, {"duck_on", 0}, {"ceiling", -3}}},
+        {n("Musique jamais baissée"), {{"duck_on", 0}, {"ceiling", -3}}},
         {n("Jeu sous la voix"), {{"enhance_on", 0}, {"level_on", 0}, {"duck", 8}, {"attack", 20}, {"hold", 200}, {"release", 350}}},
     };
 }
 
 MusicProcessor::MusicProcessor() : RekaProcessor("REKA Music", musicLayout(), musicPresets()) {}
 
-void MusicProcessor::prepareDsp(double sampleRate, int) { chain_.prepare(sampleRate); }
+void MusicProcessor::prepareDsp(double sampleRate, int) {
+    chain_.prepare(sampleRate);
+    meter_.prepare(sampleRate);
+}
 
 void MusicProcessor::processDsp(float* left, float* right, int count) {
     auto p = readMusicParameters(*this);
@@ -37,6 +41,8 @@ void MusicProcessor::processDsp(float* left, float* right, int count) {
     const float voice = link_.read(channel);
     chain_.process(left, right, count, p, voice);
     const auto& m = chain_.meters();
+    for (int i = 0; i < count; ++i) meter_.next(left[i], right[i], false, 0);
+    duck.outputLoudness.store(meter_.loudness(), std::memory_order_relaxed);
     duck.voiceDb.store(voice, std::memory_order_relaxed);
     duck.linked.store(link_.isAlive(channel), std::memory_order_relaxed);
     for (size_t b = 0; b < dsp::broadcastBands; ++b) duck.bands[b].store(m.bandsDb[b], std::memory_order_relaxed);
@@ -89,6 +95,7 @@ private:
         const float left = take(music_.outputPeak[0]), right = take(music_.outputPeak[1]);
         meter_->push(left, right);
         graph_.push(music_.duck, std::max(left, right));
+        output_.setNote(ui::lufs(music_.duck.outputLoudness.load()));
         bands_->push(music_.duck.bands);
         const float gain = music_.duck.levelDb.load();
         level_.setNote((gain > 0 ? "+" : "") + String(gain, 1) + " dB");

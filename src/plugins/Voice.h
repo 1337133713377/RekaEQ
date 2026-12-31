@@ -21,7 +21,7 @@ public:
 
     // Pour l'interface.
     std::array<std::atomic<float>, dsp::broadcastBands> bands{};
-    std::atomic<float> gateDb{0}, deessDb{0}, compDb{0};
+    std::atomic<float> gateDb{0}, deessDb{0}, compDb{0}, loudness{-120};
 
 protected:
     void prepareDsp(double sampleRate, int maxBlock) override;
@@ -38,6 +38,7 @@ private:
     std::atomic<bool> recording_{false};
 
     dsp::VoiceChain chain_;
+    dsp::Leveler meter_; // volume de sortie, pour l'affichage
     VoiceLink link_;
 };
 

@@ -18,6 +18,7 @@ protected:
 
 private:
     dsp::MusicChain chain_;
+    dsp::Leveler meter_; // volume de sortie, pour l'affichage
     VoiceLink link_;
 };
 

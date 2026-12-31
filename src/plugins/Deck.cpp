@@ -23,7 +23,7 @@ static std::vector<Preset> deckPresets() {
         {n("Soirée"), {{"bass", 65}, {"punch", 55}, {"clarity", 60}, {"density", 65}, {"target", -16}, {"duck", 10}, {"release", 900}}},
         {n("Fond discret"), {{"target", -28}, {"duck", 14}, {"bass", 30}, {"punch", 30}, {"clarity", 25}}},
         {n("Animateur radio"), {{"target", -18}, {"duck", 20}, {"attack", 25}, {"hold", 700}, {"release", 1400}, {"carve", 60}}},
-        {n("Karaoké : la musique reste"), {{"target", -20}, {"duck_on", 0}, {"loop", 0}}},
+        {n("Karaoké : chant effacé"), {{"karaoke", 100}, {"target", -20}, {"duck_on", 0}, {"loop", 0}}},
     };
 }
 
@@ -37,6 +37,7 @@ DeckProcessor::DeckProcessor() : RekaProcessor("REKA Deck", deckLayout(), deckPr
 void DeckProcessor::prepareDsp(double sampleRate, int maxBlock) {
     chain_.prepare(sampleRate);
     limiter_.prepare(sampleRate);
+    meter_.prepare(sampleRate);
     voiceDelay_.prepare(chain_.latency());
     voice_.prepare(sampleRate, 5.0f, 60.0f);
     voice_.reset();
@@ -91,6 +92,8 @@ void DeckProcessor::processDsp(float* left, float* right, int count) {
     }
 
     const auto& m = chain_.meters();
+    for (int i = 0; i < count; ++i) meter_.next(left[i], right[i], false, 0);
+    duck.outputLoudness.store(meter_.loudness(), std::memory_order_relaxed);
     duck.voiceDb.store(std::max(loudest, linked), std::memory_order_relaxed);
     duck.linked.store(link_.isAlive(channel) || loudest > -80.0f, std::memory_order_relaxed);
     for (size_t b = 0; b < dsp::broadcastBands; ++b) duck.bands[b].store(m.bandsDb[b], std::memory_order_relaxed);
@@ -421,6 +424,7 @@ private:
         const float left = take(deck_.outputPeak[0]), right = take(deck_.outputPeak[1]);
         meter_->push(left, right);
         graph_.push(deck_.duck, take(deck_.musicPeak));
+        voice_.setNote(ui::lufs(deck_.duck.outputLoudness.load()));
         for (auto* pad : pads_) pad->refresh();
         bands_->push(deck_.duck.bands);
         link_->setAlive(deck_.duck.linked.load());

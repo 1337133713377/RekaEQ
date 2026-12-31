@@ -13,7 +13,7 @@ enum class InputMode { Mono, Left, Right, Stereo };
 
 struct VoiceParams {
     InputMode mode = InputMode::Mono;
-    float inputDb = 0, lowCutHz = 80;
+    float inputDb = 0, lowCutHz = 80, popFilter = 0; // popFilter : 0 à 1
     bool denoiseOn = true;
     float denoise = 0.85f; // 0 à 1
     bool gateOn = true;
@@ -44,6 +44,8 @@ public:
     void prepare(double sampleRate) {
         rate_ = sampleRate;
         noise_.prepare(sampleRate);
+        pop_.prepare(sampleRate);
+        popAmount_.prepare(sampleRate, 20.0f);
         gate_.prepare(sampleRate);
         comp_.prepare(sampleRate);
         deess_.prepare(sampleRate);
@@ -69,6 +71,7 @@ public:
         agc_.reset();
         resetRadio();
         noise_.reset();
+        pop_.reset();
         gate_.reset();
         comp_.reset();
         deess_.reset();
@@ -120,6 +123,8 @@ public:
             const float in = input_.next(inputGain);
             l = filters_[0].process(0, l * in);
             r = filters_[0].process(1, r * in);
+
+            pop_.process(l, r, popAmount_.next(p.popFilter));
 
             // Allumer ou couper la réduction de bruit change le retard : on passe par un court silence.
             const float fade = switchFade_.next(denoising_ == p.denoiseOn ? 1.0f : 0.0f);
@@ -259,6 +264,8 @@ private:
 
     double rate_ = 48000.0;
     NoiseReducer noise_;
+    PopFilter pop_;
+    Smooth popAmount_;
     Gate gate_;
     Compressor comp_;
     DeEsser deess_;

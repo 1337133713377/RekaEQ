@@ -36,6 +36,7 @@ private:
     dsp::Smooth jingleGain_;
     juce::AudioBuffer<float> music_, jingleMix_;
     std::vector<float> voiceDb_;
+    dsp::Leveler meter_; // volume de sortie, pour l'affichage
     VoiceLink link_;
 };
 

@@ -10,6 +10,7 @@ static Layout voiceLayout() {
     addChoice(l, "mode", "Entrée", {"Mono", "Gauche", "Droite", String::fromUTF8("Stéréo")}, 0);
     addFloat(l, "input", "Gain d'entrée", -24, 36, 0, "dB");
     addFloat(l, "lowcut", "Coupe-bas", 20, 300, 80, "Hz", 0, 90);
+    addFloat(l, "pop", "Anti-pop", 0, 100, 60, "%", 0);
     addBool(l, "denoise_on", "Anti-bruit", true);
     addFloat(l, "denoise", "Force de l'anti-bruit", 0, 100, 85, "%", 0);
     addBool(l, "gate_on", "Porte", true);
@@ -59,12 +60,16 @@ static std::vector<Preset> voicePresets() {
 
 VoiceProcessor::VoiceProcessor() : RekaProcessor("REKA Voice", voiceLayout(), voicePresets()) {}
 
-void VoiceProcessor::prepareDsp(double sampleRate, int) { chain_.prepare(sampleRate); }
+void VoiceProcessor::prepareDsp(double sampleRate, int) {
+    chain_.prepare(sampleRate);
+    meter_.prepare(sampleRate);
+}
 
 dsp::VoiceParams VoiceProcessor::params() const {
     dsp::VoiceParams p;
     p.mode = static_cast<dsp::InputMode>(static_cast<int>(value("mode")));
     p.inputDb = value("input");
+    p.popFilter = value("pop") * 0.01f;
     p.lowCutHz = value("lowcut");
     p.denoiseOn = isOn("denoise_on");
     p.denoise = value("denoise") * 0.01f;
@@ -152,6 +157,8 @@ void VoiceProcessor::processDsp(float* left, float* right, int count) {
     chain_.process(left, right, count, params());
     const auto& m = chain_.meters();
     link_.publish(static_cast<int>(value("link")), m.voiceDb);
+    for (int i = 0; i < count; ++i) meter_.next(left[i], right[i], false, 0);
+    loudness.store(meter_.loudness(), std::memory_order_relaxed);
     gateDb.store(-dsp::toDb(m.gateGain), std::memory_order_relaxed);
     deessDb.store(m.deessDb, std::memory_order_relaxed);
     for (size_t b = 0; b < dsp::broadcastBands; ++b) bands[b].store(m.bandsDb[b], std::memory_order_relaxed);
@@ -204,6 +211,7 @@ public:
 
         input_.addKnob(p, "input", "Gain");
         input_.addKnob(p, "lowcut", "Coupe-bas");
+        input_.addKnob(p, "pop", "Anti-pop");
         auto mode = std::make_unique<ui::Choice>(p, "mode");
         mode->setTooltip(ui::utf8("Ton micro n'est que d'un côté ? Choisis Gauche ou Droite."));
         input_.setFooter(std::move(mode));
@@ -256,7 +264,7 @@ public:
             else voice_.startCalibration(), learning_ = true;
         };
         content.addAndMakeVisible(learn_);
-        learn_.setBounds(410, 15, 196, 30);
+        learn_.setBounds(396, 15, 180, 30);
         content.addChildComponent(report_);
         report_.setBounds(content.getLocalBounds());
 
@@ -322,7 +330,7 @@ private:
         bands_->push(voice_.bands);
         compBar_->push(voice_.compDb.load());
         const double rate = voice_.getSampleRate();
-        output_.setNote(rate > 0 ? "+" + String(1000.0 * voice_.getLatencySamples() / rate, 1) + " ms" : String());
+        output_.setNote(rate > 0 ? "+" + String(1000.0 * voice_.getLatencySamples() / rate, 1) + " ms, " + ui::lufs(voice_.loudness.load()) : String());
     }
 
     VoiceProcessor& voice_;

@@ -41,7 +41,49 @@ private:
     int hold_ = 0, holdSamples_ = 0;
 };
 
+// Efface ce qui est au centre du morceau (presque toujours le chant), entre 180 Hz et 9 kHz. La basse et la grosse
+// caisse, au centre aussi, restent. Le résultat est mono : en stéréo opposée, il disparaîtrait sur Discord.
+class Karaoke {
+public:
+    void prepare(double sampleRate) {
+        low_.set(sampleRate, 180.0);
+        high_.set(sampleRate, 9000.0);
+        lowAlign_.set(allPass(sampleRate, 9000.0, 0.70710678));
+        reset();
+    }
+    void reset() {
+        low_.reset();
+        high_.reset();
+        lowAlign_.reset();
+        sideLevel_ = midLevel_ = 0.0f;
+    }
+    void process(float& left, float& right, float amount, float coef) {
+        float low[2], mid[2], high[2];
+        const float input[2] = {left, right};
+        for (int ch = 0; ch < 2; ++ch) {
+            float rest = 0;
+            low_.process(ch, input[ch], low[ch], rest);
+            low[ch] = lowAlign_.process(ch, low[ch]);
+            high_.process(ch, rest, mid[ch], high[ch]);
+        }
+        const float centre = 0.5f * (mid[0] + mid[1]), side = 0.5f * (mid[0] - mid[1]);
+        midLevel_ = centre * centre + coef * (midLevel_ - centre * centre);
+        sideLevel_ = side * side + coef * (sideLevel_ - side * side);
+        // L'accompagnement est souvent faible sur les côtés : on le remonte, sans jamais dépasser le morceau d'origine.
+        const float gain = std::clamp(0.7f * std::sqrt((midLevel_ + 1.0e-9f) / (sideLevel_ + 1.0e-9f)), 1.0f, 3.0f);
+        const float music = side * gain;
+        left = low[0] + high[0] + mid[0] + amount * (music - mid[0]);
+        right = low[1] + high[1] + mid[1] + amount * (music - mid[1]);
+    }
+
+private:
+    Crossover low_, high_;
+    Biquad lowAlign_;
+    float sideLevel_ = 0.0f, midLevel_ = 0.0f;
+};
+
 struct MusicParams {
+    float karaoke = 0; // 0 à 1
     bool enhanceOn = true;
     float bass = 0, punch = 0, clarity = 0, density = 0; // 0 à 1
     std::array<float, broadcastBands> trimDb{};
@@ -68,6 +110,9 @@ public:
         leveler_.prepare(sampleRate);
         limiter_.prepare(sampleRate);
         density_.prepare(sampleRate, musicTuning);
+        karaoke_.prepare(sampleRate);
+        karaokeAmount_.prepare(sampleRate, 30.0f);
+        karaokeCoef_ = onePole(300.0f, sampleRate);
         bassHarmonics_.prepare(sampleRate, 35.0, 110.0, 90.0, 380.0);
         highHarmonics_.prepare(sampleRate, 3500.0, 7500.0, 7000.0, 17000.0);
         monoBass_.set(Coefs::make(FilterType::LowCut, sampleRate, 110.0, 0.707, 0.0));
@@ -81,6 +126,7 @@ public:
         limiter_.reset();
         cut_.reset();
         resetEnhancer();
+        karaoke_.reset();
         carve_.reset();
         duck_ = 0.0f;
         fresh_ = true;
@@ -96,6 +142,7 @@ public:
             output_.snap(out);
             width_.snap(p.width);
             duckRange_.snap(range);
+            karaokeAmount_.snap(p.karaoke);
             enhance_.snap(p.enhanceOn ? 1.0f : 0.0f);
             bass_.snap(p.bass);
             punch_.snap(p.punch);
@@ -110,6 +157,14 @@ public:
             if (i % 32 == 0) carve_.set(Coefs::make(FilterType::Bell, rate_, 2200.0, 0.6, p.duckOn ? -12.0f * p.carve * duck_ : 0.0f));
             const float gain = input_.next(in);
             float l = cut_.process(0, left[i] * gain), r = cut_.process(1, right[i] * gain);
+            // Traversé seulement quand il sert : à zéro, le son n'est pas touché du tout.
+            const float karaoke = karaokeAmount_.next(p.karaoke);
+            if (karaoke > 1.0e-4f) {
+                float kl = l, kr = r;
+                karaoke_.process(kl, kr, 1.0f, karaokeCoef_);
+                l += karaoke * (kl - l);
+                r += karaoke * (kr - r);
+            }
             const float level = leveler_.next(l, r, p.levelOn, p.targetLufs);
             const float g1 = toGain(level); // au même volume pour tous les morceaux avant d'enrichir le son
             l *= g1;
@@ -172,6 +227,9 @@ private:
         right += mix * (r - right);
     }
 
+    Karaoke karaoke_;
+    Smooth karaokeAmount_;
+    float karaokeCoef_ = 0.0f;
     MultibandDensity density_;
     Harmonics bassHarmonics_, highHarmonics_;
     Biquad monoBass_, sub_, air_;

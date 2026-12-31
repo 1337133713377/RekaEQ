@@ -10,7 +10,7 @@ s'efface toute seule quand tu parles.
 | **REKA Voice** | ton micro | Anti-bruit, porte, dé-esseur, puis une vraie chaîne **radio FM** |
 | **REKA EQ** | n'importe quelle entrée | Égaliseur à huit bandes **dynamiques**, milieu / côtés, pentes jusqu'à 48 dB par octave |
 | **REKA Music** | l'entrée de Spotify, du navigateur… | **Son XXL** (basses, clarté, densité), et baisse sous ta voix |
-| **REKA Deck** | ton micro, ou une entrée libre | Lit tes fichiers audio directement dans le micro |
+| **REKA Deck** | ton micro, ou une entrée libre | Lit tes fichiers audio dans le micro, en fondu enchaîné, avec six jingles |
 
 ![REKA Voice](docs/images/reka-voice.png)
 
@@ -26,7 +26,7 @@ L'installateur n'est pas signé : si Windows prévient, clique sur **Information
 
 ### Avec Spotify, YouTube ou un jeu
 
-1. Sur l'entrée **Microphone** : ajoute **REKA Voice** et choisis « Radio FM ».
+1. Sur l'entrée **Microphone** : ajoute **REKA Voice**, clique sur **Régler sur ma voix** et parle dix secondes, avec des pauses.
 2. Sur l'entrée **Musique** (celle où arrive Spotify) : ajoute **REKA Music**. La pastille devient verte : il reçoit ta voix.
 3. Toujours sur **Musique**, allume l'envoi **Discord**, en plus de **Monitor** pour l'entendre toi-même.
 
@@ -61,6 +61,14 @@ Discord prend la musique pour du bruit et l'efface. Dans **Paramètres → Voix 
   si le serveur est boosté ;
 - **Sensibilité** : coupe le réglage automatique et mets le curseur tout à gauche, sinon la musique seule ne passe pas.
 
+## Régler sur ma voix
+
+Dans REKA Voice, ce bouton écoute dix secondes de parole normale, puis règle tout seul : le côté où se trouve ton micro, son gain, la
+porte, l'anti-bruit, le coupe-bas d'après la hauteur de ta voix, le timbre et le dé-esseur. Fais-le dans tes conditions habituelles,
+ventilateur allumé et musique coupée. Choisis d'abord ton style (« Radio FM »…) : un réglage prêt remplace ce qui a été mesuré.
+
+![Compte rendu du réglage automatique](docs/images/reka-voice-reglage.png)
+
 ## Le son XXL et la voix radio
 
 **Son XXL** (REKA Music et REKA Deck) :
@@ -69,6 +77,9 @@ Discord prend la musique pour du bruit et l'efface. Dans **Paramètres → Voix 
   écouteurs, là où le grave profond disparaît ;
 - **Clarté** recrée des aigus sur un morceau terne ou compressé ; **Densité** remplit le son sur quatre bandes.
 
+- **Karaoké** efface le chant et garde la basse et la grosse caisse. Il enlève ce qui est au centre du morceau : le résultat dépend du
+  mixage, et un enregistrement mono ne s'y prête pas.
+
 Dans Apple Music, active aussi **Réglages → Lecture → Lossless** et coupe l'**égalisation du volume** : REKA Music s'en charge.
 
 **Radio** (REKA Voice) met ta voix au même niveau de près ou de loin, équilibre ses crêtes, la compresse sur quatre bandes
@@ -76,7 +87,21 @@ Dans Apple Music, active aussi **Réglages → Lecture → Lossless** et coupe l
 
 Les quatre barres montrent ce que fait la densité, bande par bande. Glisse une barre pour la monter ou la baisser.
 
+La **porte** réglée sur « Voix seulement » reconnaît la parole : un clavier ou une chaise ne l'ouvrent pas, même forts. Elle a besoin
+de l'anti-bruit. L'**anti-pop** retient le souffle des « P » et des « B ».
+
+## REKA Deck : enchaînements et jingles
+
+- **Enchaîner** : durée du fondu entre deux morceaux, de 0 à 12 secondes.
+- Le volume de chaque morceau est mesuré avant de jouer : ils démarrent tous au même niveau.
+- **Jingles** : clique sur une case vide pour choisir un son, ou glisse un fichier dessus. Un clic le lance ou l'arrête, et la musique
+  baisse comme quand tu parles.
+
 ## Aller plus loin
+
+- **Tes réglages** : dans la liste, « Enregistrer sous... ». Ils servent dans tous tes projets et sont rangés dans
+  `%APPDATA%\REKA\Plugins`.
+- **Écouter** (REKA EQ), ou Alt + glisser un point : n'entendre qu'une bande, pour trouver ce qui gêne.
 
 - **A / B**, en haut de chaque fenêtre : garde deux versions de tes réglages et compare-les d'un clic.
 - **Bandes dynamiques** (REKA EQ) : règle **Dynamique** et **Seuil**, et la bande n'agit que quand il le faut. La courbe orange la
@@ -84,7 +109,7 @@ Les quatre barres montrent ce que fait la densité, bande par bande. Glisse une 
 - **Milieu / côtés** (REKA EQ) : traite la voix et la basse sans toucher à l'ampleur, ou l'inverse.
 - **Styles du compresseur** (REKA Voice) : **Voix**, **Doux**, **Punch** ou **Serré**. **Mélange** garde une part du son d'origine.
 
-Mesuré par les tests à 48 kHz : courbe de l'égaliseur à moins de 1 dB du modèle analogique jusqu'à 20 kHz, repliement de la
+Réglé sur de vraies voix et de vrais morceaux passés dans Opus, le codec de Discord. Mesuré par les tests à 48 kHz : courbe de l'égaliseur à moins de 1 dB du modèle analogique jusqu'à 20 kHz, repliement de la
 saturation sous -100 dB, vraies crêtes à 0,2 dB du plafond au plus sur un contenu musical.
 
 ## Bon à savoir
@@ -108,7 +133,7 @@ ctest --test-dir build -C Release --output-on-failure
 ```
 
 Les plugins sont dans `build/bundle`. Le traitement du son (`src/dsp`) et le lien voix (`src/link`) ne dépendent pas de JUCE.
-Un tag `v0.1.0` publie une release avec l'installateur.
+`reka_render` passe un fichier audio dans un plugin, pour l'écouter ou le mesurer sans ouvrir REKA. Un tag `v0.1.0` publie une release avec l'installateur.
 
 ## Licences
 

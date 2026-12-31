@@ -435,6 +435,9 @@ struct RekaEditor::Header : public Component {
         fill();
         presets.onChange = [this] { chosen(presets.getSelectedId()); };
         for (auto* b : {&undo, &redo}) addAndMakeVisible(*b);
+        help.setTooltip(utf8("Mode d'emploi et réglages de Discord (ouvre le navigateur)"));
+        help.onClick = [] { URL("https://github.com/1337133713377/RekaEQ#readme").launchInDefaultBrowser(); };
+        addAndMakeVisible(help);
         undo.setTooltip("Annuler");
         redo.setTooltip(utf8("Rétablir"));
         undo.onClick = [&p] { p.markUndo(), p.undo.undo(); };
@@ -461,7 +464,7 @@ struct RekaEditor::Header : public Component {
         area.removeFromLeft(GlyphArrangement::getStringWidthInt(name, title_) + 14);
         g.setFont(font(13.0f));
         g.setColour(colour::textDim);
-        g.drawText(subtitle_, area.withTrimmedRight(380), Justification::centredLeft);
+        g.drawText(subtitle_, area.withTrimmedRight(416), Justification::centredLeft);
     }
     void resized() override {
         auto area = getLocalBounds().reduced(16, 15);
@@ -474,6 +477,8 @@ struct RekaEditor::Header : public Component {
         undo.setBounds(area.removeFromRight(28));
         area.removeFromRight(10);
         presets.setBounds(area.removeFromRight(206));
+        area.removeFromRight(8);
+        help.setBounds(area.removeFromRight(26));
     }
 
     // Le réglage « bypass » se lit à l'envers : allumé quand le plugin travaille.
@@ -526,7 +531,7 @@ struct RekaEditor::Header : public Component {
     String title_, subtitle_;
     Image logo_;
     ComboBox presets;
-    TextButton compare;
+    TextButton compare, help{"?"};
     Power power;
 };
 

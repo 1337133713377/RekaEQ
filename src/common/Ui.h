@@ -18,6 +18,8 @@ inline const juce::Colour blue{0xff3b82f6}, violet{0xffa855f7}, amber{0xfff59e0b
 juce::Font font(float height, bool bold = false);
 inline juce::String utf8(const char* text) { return juce::String::fromUTF8(text); }
 
+inline juce::String lufs(float v) { return v < -60.0f ? juce::String("silence") : juce::String(juce::roundToInt(v)) + " LUFS"; }
+
 class Look : public juce::LookAndFeel_V4 {
 public:
     explicit Look(juce::Colour accent);

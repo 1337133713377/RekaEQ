@@ -568,6 +568,53 @@ static void compressorStylesDiffer() {
     CHECK(first[3] > first[0] && first[0] > first[2]);
 }
 
+static void karaokeRemovesTheCentre() {
+    // Chant au centre (800 Hz), guitare à gauche (1500 Hz), basse au centre (70 Hz).
+    const auto vocal = sine(48000, 800, 0.2f, 3.0), guitar = sine(48000, 1500, 0.1f, 3.0), bass = sine(48000, 70, 0.2f, 3.0);
+    Buffer l(vocal.size()), r(vocal.size()), mono(vocal.size()), before(vocal.size());
+    for (size_t i = 0; i < l.size(); ++i) {
+        l[i] = vocal[i] + bass[i] + guitar[i];
+        r[i] = vocal[i] + bass[i];
+        before[i] = 0.5f * (l[i] + r[i]);
+    }
+    MusicChain chain;
+    chain.prepare(48000);
+    MusicParams p;
+    p.enhanceOn = p.levelOn = p.duckOn = false;
+    p.karaoke = 1;
+    inBlocks(l.size(), [&](size_t pos, int n) { chain.process(&l[pos], &r[pos], n, p, -120.0f); });
+    for (size_t i = 0; i < l.size(); ++i) mono[i] = 0.5f * (l[i] + r[i]); // comme Discord
+    const auto change = [&](double f) { return at(mono, f, 72000) - at(before, f, 72000); };
+    SHOW(change(800));
+    SHOW(change(1500));
+    SHOW(change(70));
+    CHECK(change(800) < -30);
+    CHECK(change(1500) > -3);
+    CHECK(std::abs(change(70)) < 1);
+}
+
+static void popFilterCatchesPlosives() {
+    auto voice = fakeVoice(48000, 3.0);
+    auto popped = voice;
+    for (double at : {1.0, 1.9})
+        for (int i = 0; i < 4800; ++i) popped[static_cast<size_t>(at * 48000) + static_cast<size_t>(i)] += 0.7f * static_cast<float>(std::sin(2 * pi * 55 * i / 48000.0) * std::exp(-i / 1500.0));
+    const auto pass = [](Buffer x) {
+        PopFilter filter;
+        filter.prepare(48000);
+        auto r = x;
+        for (size_t i = 0; i < x.size(); ++i) filter.process(x[i], r[i], 1.0f);
+        return x;
+    };
+    const auto clean = pass(voice), fixed = pass(popped);
+    float before = 0, after = 0;
+    for (size_t i = 48000; i < 48000 + 4800; ++i) before = std::max(before, std::abs(popped[i] - voice[i])), after = std::max(after, std::abs(fixed[i] - clean[i]));
+    SHOW(toDb(after) - toDb(before));
+    SHOW(rmsDb(clean, 48000) - rmsDb(voice, 48000));
+    CHECK(toDb(after) - toDb(before) < -5.0f);
+    CHECK(rmsDb(fixed, 48000 + 1000, 48000 + 4800) < rmsDb(popped, 48000 + 1000, 48000 + 4800) - 5.0f);
+    CHECK(std::abs(rmsDb(clean, 48000) - rmsDb(voice, 48000)) < 0.3f);
+}
+
 int main() {
     const std::pair<const char*, void (*)()> tests[] = {
         {"limiteur", limiterNeverExceedsCeiling},
@@ -591,6 +638,8 @@ int main() {
         {"egaliseur : bandes dynamiques", equalizerDynamicBands},
         {"saturation sans repliement", saturationDoesNotAlias},
         {"compresseur : styles", compressorStylesDiffer},
+        {"karaoke", karaokeRemovesTheCentre},
+        {"anti-pop", popFilterCatchesPlosives},
         {"lien voix", voiceLinkCarriesLevel},
     };
     for (const auto& [name, run] : tests) {

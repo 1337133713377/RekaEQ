@@ -160,6 +160,49 @@ private:
     float frequency_ = 0.0f;
 };
 
+// Anti-pop : le souffle d'un « P » ou d'un « B » est une bouffée de grave, soudaine et plus forte que la voix.
+// Une voix grave, elle, est là depuis un moment et s'accompagne de médiums : elle n'est pas touchée.
+class PopFilter {
+public:
+    void prepare(double sampleRate) {
+        split_.set(sampleRate, 170.0);
+        mids_.set(Coefs::make(FilterType::HighCut, sampleRate, 3000.0, 0.707, 0));
+        fast_.prepare(sampleRate, 0.7f, 40.0f);
+        slow_.prepare(sampleRate, 250.0f, 500.0f);
+        mid_.prepare(sampleRate, 4.0f, 60.0f);
+        gain_.prepare(sampleRate, 1.0f);
+        reset();
+    }
+    void reset() {
+        split_.reset();
+        mids_.reset();
+        fast_.reset();
+        slow_.reset();
+        mid_.reset();
+        gain_.snap(1.0f);
+    }
+    // amount : 0 à 1. Renvoie la réduction du grave, en dB (positive).
+    float process(float& left, float& right, float amount) {
+        float low[2], high[2];
+        split_.process(0, left, low[0], high[0]);
+        split_.process(1, right, low[1], high[1]);
+        const float fast = fast_.next(std::max(std::abs(low[0]), std::abs(low[1]))), slow = slow_.next(fast);
+        const float mid = mid_.next(std::max(std::abs(mids_.process(0, high[0])), std::abs(mids_.process(1, high[1]))));
+        float cut = 0.0f;
+        if (fast > 0.004f) cut = std::clamp(1.6f * std::min(toDb(fast) - toDb(slow) - 4.0f, toDb(fast) - toDb(mid) - 3.0f), 0.0f, 24.0f);
+        const float g = gain_.next(toGain(-cut * amount));
+        left = low[0] * g + high[0];
+        right = low[1] * g + high[1];
+        return -toDb(g);
+    }
+
+private:
+    Crossover split_;
+    Biquad mids_;
+    Envelope fast_, slow_, mid_;
+    Smooth gain_;
+};
+
 // Limiteur à anticipation. Le minimum glissant suivi d'une moyenne de même longueur garantit qu'aucun
 // échantillon ne dépasse le plafond, sans la distorsion d'un gain qui saute. La crête est mesurée entre les
 // échantillons : c'est là que le convertisseur, ou l'encodeur de Discord, sature.

@@ -17,6 +17,9 @@ public:
 
     std::array<std::atomic<float>, dsp::eqBands> dynamicDb{};
 
+    // Bande écoutée seule, ou -1. Jamais enregistré : ce n'est qu'une aide pour chercher une fréquence.
+    std::atomic<int> solo{-1};
+
     // Son de sortie, pour l'analyseur de spectre. Lu seulement par l'interface.
     juce::AbstractFifo fifo{fifoSize};
     std::array<float, fifoSize> fifoData{};
@@ -32,6 +35,8 @@ private:
     };
     std::array<Raw, dsp::eqBands> raw_{};
     dsp::Equalizer eq_;
+    std::array<dsp::Biquad, 2> soloFilter_;
+    dsp::Smooth soloMix_;
 };
 
 } // namespace reka

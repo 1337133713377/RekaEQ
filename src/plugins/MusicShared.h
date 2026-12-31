@@ -15,6 +15,7 @@ ui::BandBars* setUpEnhancer(ui::Panel&, RekaProcessor&);
 // Niveaux partagés entre le thread audio et l'interface.
 struct DuckState {
     std::atomic<float> voiceDb{-120}, duckDb{0}, levelDb{0}, loudness{-120};
+    std::atomic<float> outputLoudness{-120};
     std::atomic<bool> linked{false};
     std::array<std::atomic<float>, dsp::broadcastBands> bands{};
 };

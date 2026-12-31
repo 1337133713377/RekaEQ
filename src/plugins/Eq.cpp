@@ -55,7 +55,12 @@ EqProcessor::EqProcessor() : RekaProcessor("REKA EQ", eqLayout(), eqPresets()) {
     }
 }
 
-void EqProcessor::prepareDsp(double sampleRate, int) { eq_.prepare(sampleRate); }
+void EqProcessor::prepareDsp(double sampleRate, int) {
+    eq_.prepare(sampleRate);
+    for (auto& f : soloFilter_) f.reset();
+    soloMix_.prepare(sampleRate, 8.0f);
+    soloMix_.snap(0.0f);
+}
 
 dsp::EqParams EqProcessor::params() const {
     dsp::EqParams p;
@@ -69,7 +74,22 @@ dsp::EqParams EqProcessor::params() const {
 }
 
 void EqProcessor::processDsp(float* left, float* right, int count) {
-    eq_.process(left, right, count, params());
+    const auto p = params();
+    eq_.process(left, right, count, p);
+    const int band = solo.load(std::memory_order_relaxed);
+    if (band >= 0 || soloMix_.value() > 1.0e-4f) {
+        if (band >= 0) {
+            const auto& b = p.bands[static_cast<size_t>(std::min(band, eqBands - 1))];
+            const double q = jlimit(0.7, 6.0, static_cast<double>(b.q)), rate = getSampleRate(), freq = static_cast<double>(b.freq);
+            soloFilter_[0].set(dsp::Coefs::make(FilterType::LowCut, rate, freq * std::pow(2.0, -0.5 / q), 0.9, 0));
+            soloFilter_[1].set(dsp::Coefs::make(FilterType::HighCut, rate, freq * std::pow(2.0, 0.5 / q), 0.9, 0));
+        }
+        for (int i = 0; i < count; ++i) {
+            const float mix = soloMix_.next(band >= 0 ? 1.0f : 0.0f);
+            left[i] += mix * (soloFilter_[1].process(0, soloFilter_[0].process(0, left[i])) - left[i]);
+            right[i] += mix * (soloFilter_[1].process(1, soloFilter_[0].process(1, right[i])) - right[i]);
+        }
+    }
     for (size_t b = 0; b < eqBands; ++b) dynamicDb[b].store(eq_.dynamicDb()[b], std::memory_order_relaxed);
     const auto scope = fifo.write(count); // plein (fenêtre fermée) : on n'écrit pas
     int at = 0;
@@ -87,7 +107,7 @@ Colour bandColour(int band) { return Colour::fromHSV(std::fmod(0.58f + 0.125f * 
 class Graph : public Component, public SettableTooltipClient {
 public:
     explicit Graph(EqProcessor& p) : eq_(p) {
-        setTooltip(ui::utf8("Double-clic : ajouter ou retirer une bande. Glisser : fréquence et gain. Molette : largeur. Clic droit : forme."));
+        setTooltip(ui::utf8("Double-clic : ajouter ou retirer une bande. Glisser : fréquence et gain. Molette : largeur. Clic droit : forme. Alt + glisser : écouter la bande seule."));
         for (size_t i = 0; i < fftSize; ++i)
             window_[i] = 0.5f - 0.5f * std::cos(MathConstants<float>::twoPi * static_cast<float>(i) / static_cast<float>(fftSize));
         spectrum_.fill(-120.0f);
@@ -141,6 +161,7 @@ public:
             return;
         }
         dragging_ = band;
+        if (e.mods.isAltDown()) eq_.solo = band;
         parameter(band, "freq").beginChangeGesture();
         parameter(band, "gain").beginChangeGesture();
     }
@@ -150,6 +171,7 @@ public:
         if (dsp::usesGain(typeOf(dragging_))) set(dragging_, "gain", gainAt(e.position.y));
     }
     void mouseUp(const MouseEvent&) override {
+        eq_.solo = -1;
         if (dragging_ < 0) return;
         parameter(dragging_, "freq").endChangeGesture();
         parameter(dragging_, "gain").endChangeGesture();
@@ -413,6 +435,7 @@ public:
         showBand(params.bands[static_cast<size_t>(first)].on ? first : 4);
         start();
     }
+    ~EqEditor() override { eq_.solo = -1; }
 
 private:
     void showBand(int band) {
@@ -437,6 +460,9 @@ private:
         on_ = std::make_unique<ui::Toggle>(eq_, EqProcessor::id(band, "on"));
         panel_->addAndMakeVisible(*type_);
         panel_->addAndMakeVisible(*on_);
+        panel_->addAndMakeVisible(listen_);
+        listen_.setBounds(408, 8, 92, 26);
+        listen_.onStateChange = [this, band] { eq_.solo = listen_.isDown() ? band : -1; };
         panel_->addAndMakeVisible(*slope_);
         panel_->addAndMakeVisible(*channel_);
         type_->setBounds(12, 8, 150, 26);
@@ -466,6 +492,7 @@ private:
     std::unique_ptr<ui::Panel> panel_, bandsPanel_;
     std::unique_ptr<ui::Choice> type_, slope_, channel_;
     std::unique_ptr<ui::Toggle> on_;
+    TextButton listen_{ui::utf8("Écouter"), ui::utf8("Garde le bouton enfoncé pour n'entendre que cette bande")};
     Component chipsHolder_;
     OwnedArray<Chip> chips_;
     Rectangle<int> panelArea_;

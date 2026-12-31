@@ -390,7 +390,7 @@ static void capture(const File& folder, const char* name, const std::function<vo
     p.setRateAndBufferSizeDetails(rate, block);
     p.prepareToPlay(rate, block);
     setup(p);
-    const std::unique_ptr<AudioProcessorEditor> editor(p.createEditor());
+    const std::unique_ptr<AudioProcessorEditor> editor(p.createEditorAndMakeActive());
     editor->addToDesktop(0);
     editor->setVisible(true);
     for (int i = 0; i < 230; ++i) {
@@ -460,8 +460,26 @@ int main(int argc, char** argv) {
         p.processBlock(buffer, midi);
     };
     const auto talking = [](int i) { return (i / 45) % 2 == 1; };
-    capture<reka::VoiceProcessor>(folder, "reka-voice", [](auto& p) { p.applyPreset(0); set(p, "denoise_on", 1); set(p, "denoise", 0); },
+    capture<reka::VoiceProcessor>(folder, "reka-voice", [](auto& p) { p.applyPreset(0); set(p, "denoise", 0); set(p, "gate_mode", 1); },
                                   [&](auto& p, int) { feed(p, 0.5f); });
+    int64 spoken = 0;
+    capture<reka::VoiceProcessor>(folder, "reka-voice-reglage", [](auto&) {}, [&](auto& p, int i) {
+        if (i == 3)
+            for (auto* child : p.getActiveEditor()->getChildComponent(0)->getChildren())
+                if (auto* button = dynamic_cast<TextButton*>(child); button != nullptr && button->getButtonText().contains("ma voix") && !p.isCalibrating()) button->onClick();
+        AudioBuffer<float> buffer(2, block);
+        MidiBuffer midi;
+        for (int k = 0; k < 2; ++k) { // assez vite pour finir avant la capture
+            for (int n = 0; n < block; ++n, ++spoken) {
+                const double s = static_cast<double>(spoken) / rate;
+                double x = 0;
+                for (int h = 1; h < 40; ++h) x += std::sin(MathConstants<double>::twoPi * 118.0 * h * s) / (h * std::sqrt(h));
+                buffer.setSample(0, n, static_cast<float>(std::fmod(s, 1.5) < 1.0 ? 0.05 * x : 0.0) + 0.0005f * (random.nextFloat() * 2 - 1));
+                buffer.setSample(1, n, buffer.getSample(0, n));
+            }
+            p.processBlock(buffer, midi);
+        }
+    });
     capture<reka::EqProcessor>(folder, "reka-eq", [](auto& p) { p.applyPreset(2); }, [&](auto& p, int) { feed(p, 0.5f); });
     reka::VoiceLink link;
     capture<reka::MusicProcessor>(folder, "reka-music", [](auto& p) { p.applyPreset(1); },
