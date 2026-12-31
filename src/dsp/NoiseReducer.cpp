@@ -80,6 +80,7 @@ void NoiseReducer::reset() {
     }
     dry_.reset();
     phase_ = position_ = 0;
+    speech_ = 0.0f;
     wasStereo_ = false;
 }
 
@@ -115,8 +116,9 @@ void NoiseReducer::process(float& left, float& right, float amount, bool stereo)
     }
     if (tick && ++position_ == frame) {
         position_ = 0;
+        speech_ = 0.0f;
         for (size_t ch = 0; ch < used; ++ch)
-            rnnoise_process_frame(channels_[ch].state.get(), channels_[ch].out.data(), channels_[ch].in.data());
+            speech_ = std::max(speech_, rnnoise_process_frame(channels_[ch].state.get(), channels_[ch].out.data(), channels_[ch].in.data()));
     }
     if (++phase_ == factor_) phase_ = 0;
     if (!stereo) wet[1] = wet[0];

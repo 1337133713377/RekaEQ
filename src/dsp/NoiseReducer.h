@@ -18,6 +18,8 @@ public:
     void reset();
     // Retard ajouté, en échantillons de la fréquence de l'hôte.
     int latency() const { return latency_; }
+    // Probabilité (0 à 1) que le son en cours de sortie soit de la parole. Un clavier ou un ventilateur reste près de 0.
+    float speech() const { return speech_; }
     // amount : 0 (son d'origine, retardé) à 1 (tout le bruit retiré). `stereo` faux : la gauche est copiée à droite.
     void process(float& left, float& right, float amount, bool stereo);
 
@@ -42,6 +44,7 @@ private:
     Delay dry_;
     Smooth mix_;
     int factor_ = 1, phase_ = 0, position_ = 0, latency_ = 0;
+    float speech_ = 0.0f;
     bool wasStereo_ = false;
 };
 

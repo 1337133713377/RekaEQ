@@ -13,6 +13,7 @@ static Layout voiceLayout() {
     addBool(l, "denoise_on", "Anti-bruit", true);
     addFloat(l, "denoise", "Force de l'anti-bruit", 0, 100, 85, "%", 0);
     addBool(l, "gate_on", "Porte", true);
+    addChoice(l, "gate_mode", "Ouverture de la porte", {"Voix seulement", "Niveau seul"}, 0);
     addFloat(l, "gate", "Seuil de la porte", -80, -10, -50, "dB", 0);
     addFloat(l, "gate_release", "Fermeture de la porte", 40, 1000, 180, "ms", 0, 200);
     addBool(l, "deess_on", "Dé-esseur", true);
@@ -68,6 +69,7 @@ dsp::VoiceParams VoiceProcessor::params() const {
     p.denoiseOn = isOn("denoise_on");
     p.denoise = value("denoise") * 0.01f;
     p.gateOn = isOn("gate_on");
+    p.gateSpeechOnly = value("gate_mode") < 0.5f;
     p.gateDb = value("gate");
     p.gateReleaseMs = value("gate_release");
     p.deessOn = isOn("deess_on");
@@ -206,7 +208,9 @@ public:
         gate_.setToggle(p, "gate_on");
         gate_.addKnob(p, "gate", "Seuil");
         gate_.addKnob(p, "gate_release", "Fermeture");
-        gate_.setFooter(own(gateBar_ = new ui::ReductionBar(60.0f)));
+        auto gateMode = std::make_unique<ui::Choice>(p, "gate_mode");
+        gateMode->setTooltip(ui::utf8("Voix seulement : un clavier ou une porte qui claque ne passent pas, même forts. Demande l'anti-bruit."));
+        gate_.setFooter(std::make_unique<ui::Row>(std::move(gateMode), 136, own(gateBar_ = new ui::ReductionBar(60.0f))));
         deess_.setToggle(p, "deess_on");
         deess_.addKnob(p, "deess", "Force");
         deess_.addKnob(p, "deess_freq", "Fréquence");

@@ -27,9 +27,10 @@ public:
         release_ = onePole(releaseMs, rate_);
         holdSamples_ = static_cast<int>(rate_ * 0.12);
     }
-    float next(float left, float right) {
+    // `allowed` faux : ce n'est pas de la parole, la porte ne s'ouvre pas, quel que soit le niveau.
+    float next(float left, float right, bool allowed = true) {
         const float level = level_.next(std::max(std::abs(left), std::abs(right)));
-        if (level > openAt_ || (open_ && level > closeAt_)) {
+        if (allowed && (level > openAt_ || (open_ && level > closeAt_))) {
             open_ = true;
             hold_ = holdSamples_;
         } else if (hold_ > 0) {

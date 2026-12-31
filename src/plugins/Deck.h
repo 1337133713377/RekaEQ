@@ -1,6 +1,7 @@
 #pragma once
 
 #include "MusicShared.h"
+#include "Jingles.h"
 #include "Player.h"
 #include "link/VoiceLink.h"
 
@@ -14,6 +15,7 @@ public:
     double getTailLengthSeconds() const override { return std::numeric_limits<double>::infinity(); }
 
     Player player;
+    Jingles jingles;
     DuckState duck;
     std::atomic<float> musicPeak{0};
 
@@ -30,10 +32,11 @@ private:
     dsp::Delay voiceDelay_;
     dsp::Envelope voice_;
     dsp::Smooth voiceGain_;
-    juce::AudioBuffer<float> music_;
+    dsp::Envelope jingle_;
+    dsp::Smooth jingleGain_;
+    juce::AudioBuffer<float> music_, jingleMix_;
     std::vector<float> voiceDb_;
     VoiceLink link_;
-    int track_ = -1;
 };
 
 } // namespace reka

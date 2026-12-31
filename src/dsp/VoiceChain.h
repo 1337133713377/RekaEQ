@@ -17,6 +17,7 @@ struct VoiceParams {
     bool denoiseOn = true;
     float denoise = 0.85f; // 0 à 1
     bool gateOn = true;
+    bool gateSpeechOnly = true; // demande l'anti-bruit, qui reconnaît la parole
     float gateDb = -50, gateReleaseMs = 180;
     float lowDb = 0, presenceDb = 0, airDb = 0;
     bool deessOn = true;
@@ -134,7 +135,15 @@ public:
             l *= fade;
             r *= fade;
 
-            const float gate = gate_.next(l, r);
+            // Parole reconnue, puis 0,4 s de marge : les fins de mots et les petites hésitations passent.
+            if (denoising_ && warm_ == 0) {
+                const float speech = noise_.speech();
+                if (speech > (talking_ > 0 ? 0.12f : 0.3f)) talking_ = static_cast<int>(rate_ * 0.4);
+                else if (talking_ > 0) --talking_;
+            } else {
+                talking_ = 1; // sans anti-bruit, seul le niveau décide
+            }
+            const float gate = gate_.next(l, r, !p.gateSpeechOnly || talking_ > 0);
             if (p.gateOn) {
                 l *= gate;
                 r *= gate;
@@ -144,7 +153,7 @@ public:
             meters_.voiceDb = std::max(meters_.voiceDb, toDb(voice));
 
             // Près ou loin du micro, la voix arrive au même niveau dans la suite de la chaîne.
-            const float even = toGain(agc_.next(l, r, true, -16.0f, 26.0f) * agcMix_.next(p.radioOn ? 1.0f : 0.0f));
+            const float even = toGain(agc_.next(l, r, true, -16.0f, 26.0f, talking_ > 0) * agcMix_.next(p.radioOn ? 1.0f : 0.0f));
             l *= even;
             r *= even;
 
@@ -260,7 +269,7 @@ private:
     Smooth input_, output_, drive_, deessAmount_, compMix_, switchFade_;
     Envelope voice_;
     VoiceMeters meters_;
-    int warm_ = 0;
+    int warm_ = 0, talking_ = 0;
     bool denoising_ = true, fresh_ = true;
 };
 

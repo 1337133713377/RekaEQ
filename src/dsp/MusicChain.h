@@ -85,8 +85,6 @@ public:
         duck_ = 0.0f;
         fresh_ = true;
     }
-    // Nouveau morceau : la mesure de volume repart de zéro.
-    void restartLeveler() { leveler_.reset(); }
     int latency() const { return limiter_.latency(); }
 
     // voiceDb : niveau de la voix pendant ce bloc, ou `voice` par échantillon s'il est donné.

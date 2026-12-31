@@ -28,7 +28,7 @@ public:
     float loudness() const {
         return weight_ > 1.0e-6 && power_ > 1.0e-12 ? static_cast<float>(-0.691 + 10.0 * std::log10(power_ / weight_)) : silenceDb;
     }
-    float next(float left, float right, bool on, float targetLufs, float maxBoostDb = 12.0f) {
+    float next(float left, float right, bool on, float targetLufs, float maxBoostDb = 12.0f, bool listen = true) {
         const double l = cut_.process(0, shelf_.process(0, left)), r = cut_.process(1, shelf_.process(1, right));
         const double now = l * l + r * r;
         const double slow = static_cast<double>(slow_);
@@ -36,7 +36,7 @@ public:
         // Silence ou respiration : la mesure s'arrête, le gain reste. Un passage calme qui dure finit par compter.
         const bool silent = moment_ < 1.0e-5, dip = weight_ > 0.1 && moment_ < 0.06 * power_ / weight_;
         dipSamples_ = dip && !silent ? dipSamples_ + 1 : 0;
-        if (!silent && (!dip || dipSamples_ > static_cast<int>(rate_ * 2.0))) {
+        if (listen && !silent && (!dip || dipSamples_ > static_cast<int>(rate_ * 2.0))) {
             power_ = now + slow * (power_ - now);
             weight_ = 1.0 + slow * (weight_ - 1.0); // corrige le départ à zéro : la mesure est juste dès le début
         }

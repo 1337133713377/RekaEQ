@@ -1,5 +1,7 @@
 #include "Player.h"
 
+#include "dsp/Leveler.h"
+
 namespace reka {
 
 using namespace juce;
@@ -16,11 +18,40 @@ struct Player::Track {
     }
 
     double rate, ratio = 1.0;
+    float gain = 1.0f;      // ramène tous les morceaux au même volume
+    float fade = 0.0f;      // 0 à 1, avant la courbe de fondu
+    float fadeStep = 1.0f;  // par échantillon
+    std::atomic<bool> done{false};
     int64 length;
     AudioFormatReaderSource source;
     BufferingAudioSource buffered;
     ResamplingAudioSource resampled;
 };
+
+// Volume perçu du morceau, d'après dix extraits d'une seconde répartis sur sa durée. -120 si inconnu.
+static float measure(AudioFormatReader& reader) {
+    const int second = static_cast<int>(reader.sampleRate);
+    AudioBuffer<float> part(2, second);
+    double sum = 0, loud = 0;
+    std::vector<double> powers;
+    for (int k = 0; k < 10; ++k) {
+        const int64 at = (reader.lengthInSamples - second) * (2 * k + 1) / 20;
+        if (at < 0) break;
+        reader.read(&part, 0, second, at, true, true);
+        dsp::Leveler meter;
+        meter.prepare(reader.sampleRate);
+        const float* l = part.getReadPointer(0);
+        const float* r = reader.numChannels > 1 ? part.getReadPointer(1) : l;
+        for (int i = 0; i < second; ++i) meter.next(l[i], r[i], false, 0);
+        if (meter.loudness() > -60.0f) powers.push_back(std::pow(10.0, static_cast<double>(meter.loudness()) * 0.1));
+    }
+    if (powers.empty()) return dsp::silenceDb;
+    for (double p : powers) sum += p;
+    int kept = 0;
+    for (double p : powers) // les introductions et les silences ne comptent pas (porte relative de 10 dB)
+        if (p > 0.1 * sum / static_cast<double>(powers.size())) loud += p, ++kept;
+    return static_cast<float>(10.0 * std::log10(loud / kept));
+}
 
 Player::Player() {
     formats_.registerBasicFormats();
@@ -30,7 +61,8 @@ Player::Player() {
 
 Player::~Player() {
     stopTimer();
-    track_.reset(); // avant le thread qui remplit ses tampons
+    track_.reset();
+    leaving_.reset(); // avant le thread qui remplit ses tampons
     reader_.stopThread(2000);
 }
 
@@ -104,29 +136,37 @@ void Player::seek(double seconds) {
     position_ = seconds;
 }
 
-void Player::load(int row, bool start) {
+void Player::load(int row, bool start, double fadeSeconds) {
     std::unique_ptr<Track> fresh;
     // Un fichier déplacé ou illisible est sauté, sans tourner en rond.
     for (int tries = 0; tries < files_.size() && isPositiveAndBelow(row, files_.size()); ++tries) {
         if (std::unique_ptr<AudioFormatReader> reader{formats_.createReaderFor(File(files_[row]))};
             reader != nullptr && reader->lengthInSamples > 0 && reader->sampleRate > 0) {
+            const float loudness = evenVolume() ? measure(*reader) : dsp::silenceDb;
             fresh = std::make_unique<Track>(reader.release(), reader_);
+            if (loudness > -60.0f) fresh->gain = dsp::toGain(jlimit(-18.0f, 12.0f, -18.0f - loudness));
             fresh->prepare(rate_, maxBlock_);
             break;
         }
         row = (row + 1) % files_.size();
     }
     current_ = fresh != nullptr ? row : -1;
+    const bool blend = isPlaying() && start && fresh != nullptr;
+    const auto fadeStep = static_cast<float>(1.0 / (std::max(0.02, fadeSeconds) * rate_));
+    if (fresh != nullptr) fresh->fadeStep = blend ? fadeStep : 1.0f;
     playing_ = false;
     position_ = 0;
     length_ = fresh != nullptr ? static_cast<double>(fresh->length) / fresh->rate : 0.0;
     {
         const SpinLock::ScopedLockType lock(trackLock_);
         std::swap(track_, fresh);
+        if (blend && fresh != nullptr) {
+            fresh->fadeStep = fadeStep;
+            std::swap(leaving_, fresh);
+        }
         finished_ = false;
+        playing_ = start && track_ != nullptr;
     }
-    ++trackNumber;
-    playing_ = start && current_ >= 0;
 } // l'ancien morceau est libéré ici, jamais sur le thread audio
 
 void Player::timerCallback() {
@@ -145,6 +185,24 @@ void Player::timerCallback() {
         files_ = list;
         load(files_.isEmpty() ? -1 : jlimit(0, files_.size() - 1, row), false);
         publish();
+    }
+    if (leaving_ != nullptr && leaving_->done.load()) {
+        std::unique_ptr<Track> old;
+        const SpinLock::ScopedLockType lock(trackLock_);
+        std::swap(old, leaving_);
+    }
+    // Enchaînement : le suivant démarre un peu avant la fin, sauf s'il n'y en a pas.
+    const double blend = std::min(crossfade(), length() * 0.4);
+    const bool hasNext = loop() == Loop::All || shuffle() || current_ + 1 < files_.size();
+    if (blend > 0.05 && isPlaying() && !finished_.load() && length() - position() < blend && loop() != Loop::One && hasNext && files_.size() > 1) {
+        int following = (current_ + 1) % files_.size();
+        if (shuffle()) {
+            do following = random_.nextInt(files_.size());
+            while (following == current_);
+        }
+        load(following, true, blend);
+        publish();
+        return;
     }
     if (!finished_.exchange(false)) return;
     if (loop() == Loop::One) {
@@ -182,39 +240,45 @@ void Player::prepare(double sampleRate, int maxBlock) {
     rate_ = sampleRate;
     maxBlock_ = maxBlock;
     if (track_ != nullptr) track_->prepare(sampleRate, maxBlock);
+    leaving_.reset(); // l'audio est arrêté ici
+    scratch_.setSize(2, maxBlock);
+}
+
+bool Player::mix(Track& track, AudioBuffer<float>& out, int count, float target, float step) {
+    // Disque lent : on attend sans avancer, plutôt que de sauter un bout du morceau.
+    const AudioSourceChannelInfo needed(nullptr, 0, static_cast<int>(std::ceil(count * track.ratio)) + 4);
+    if (!track.buffered.waitForNextAudioBlockReady(needed, 0)) return false;
+    track.resampled.getNextAudioBlock({&scratch_, 0, count});
+    float fade = track.fade;
+    for (int ch = 0; ch < 2; ++ch) {
+        fade = track.fade;
+        const float* in = scratch_.getReadPointer(ch);
+        float* data = out.getWritePointer(ch);
+        for (int i = 0; i < count; ++i) {
+            fade = target > fade ? std::min(target, fade + step) : std::max(target, fade - step);
+            data[i] += in[i] * track.gain * std::sin(fade * MathConstants<float>::halfPi); // puissance constante
+        }
+    }
+    track.fade = fade;
+    return true;
 }
 
 void Player::render(AudioBuffer<float>& out, int count) {
     out.clear(0, count);
     const SpinLock::ScopedTryLockType lock(trackLock_);
-    if (!lock.isLocked() || track_ == nullptr) {
-        fade_ = 0.0f;
-        return;
+    if (!lock.isLocked()) return;
+    const float quick = static_cast<float>(1.0 / (0.012 * rate_)); // pause et reprise en 12 ms
+    const bool playing = playing_.load();
+
+    if (leaving_ != nullptr && !leaving_->done.load()) {
+        mix(*leaving_, out, count, 0.0f, playing ? leaving_->fadeStep : quick);
+        if (leaving_->fade <= 0.0f || leaving_->buffered.getNextReadPosition() >= leaving_->length) leaving_->done = true;
     }
-    const float target = playing_.load() && !finished_.load() ? 1.0f : 0.0f;
-    if (target == 0.0f && fade_ < 0.001f) {
-        fade_ = 0.0f;
-        return;
-    }
-    const AudioSourceChannelInfo info(&out, 0, count);
-    // Disque lent : on attend sans avancer, plutôt que de sauter un bout du morceau.
-    const AudioSourceChannelInfo needed(nullptr, 0, static_cast<int>(std::ceil(count * track_->ratio)) + 4);
-    if (!track_->buffered.waitForNextAudioBlockReady(needed, 0)) {
-        fade_ = 0.0f;
-        return;
-    }
-    track_->resampled.getNextAudioBlock(info);
-    const float step = static_cast<float>(1.0 / (0.012 * rate_)); // pause et reprise en 12 ms
-    float fade = fade_;
-    for (int ch = 0; ch < 2; ++ch) {
-        fade = fade_;
-        float* data = out.getWritePointer(ch);
-        for (int i = 0; i < count; ++i) {
-            fade = target > fade ? std::min(target, fade + step) : std::max(target, fade - step);
-            data[i] *= fade;
-        }
-    }
-    fade_ = fade;
+    if (track_ == nullptr) return;
+    const float target = playing && !finished_.load() ? 1.0f : 0.0f;
+    if (target == 0.0f && track_->fade <= 0.0f) return;
+    if (!mix(*track_, out, count, target, target > 0.0f ? std::min(quick, track_->fadeStep) : quick)) return;
+    if (track_->fade >= 1.0f) track_->fadeStep = 1.0f; // enchaînement fini : la prochaine pause sera courte
     const int64 at = track_->buffered.getNextReadPosition();
     position_ = std::min(length_.load(), static_cast<double>(at) / track_->rate);
     if (at >= track_->length) finished_ = true;

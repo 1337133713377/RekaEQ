@@ -8,6 +8,8 @@ static Layout deckLayout() {
     Layout l;
     addFloat(l, "voice", "Niveau de la voix", -60, 12, 0, "dB", 1, -6);
     addChoice(l, "loop", "Répétition", {"Une fois", "Toute la liste", "Ce morceau"}, 1);
+    addFloat(l, "crossfade", "Enchaînement", 0, 12, 4, "s");
+    addFloat(l, "jingles", "Niveau des jingles", -40, 6, 0, "dB", 1, -6);
     addBool(l, "shuffle", "Aléatoire", false);
     addMusicParameters(l, 14);
     return l;
@@ -27,6 +29,8 @@ static std::vector<Preset> deckPresets() {
 
 DeckProcessor::DeckProcessor() : RekaProcessor("REKA Deck", deckLayout(), deckPresets()) {
     player.loop = [this] { return static_cast<Player::Loop>(static_cast<int>(value("loop"))); };
+    player.crossfade = [this] { return static_cast<double>(value("crossfade")); };
+    player.evenVolume = [this] { return isOn("level_on"); };
     player.shuffle = [this] { return isOn("shuffle"); };
 }
 
@@ -39,6 +43,12 @@ void DeckProcessor::prepareDsp(double sampleRate, int maxBlock) {
     voiceGain_.prepare(sampleRate, 20.0f);
     voiceGain_.snap(dsp::toGain(value("voice")));
     music_.setSize(2, maxBlock);
+    jingleMix_.setSize(2, maxBlock);
+    jingle_.prepare(sampleRate, 5.0f, 60.0f);
+    jingle_.reset();
+    jingleGain_.prepare(sampleRate, 20.0f);
+    jingleGain_.snap(dsp::toGain(value("jingles")));
+    jingles.prepare(sampleRate);
     voiceDb_.assign(static_cast<size_t>(maxBlock), -120.0f);
     player.prepare(sampleRate, maxBlock);
 }
@@ -46,19 +56,24 @@ void DeckProcessor::prepareDsp(double sampleRate, int maxBlock) {
 void DeckProcessor::processDsp(float* left, float* right, int count) {
     // La voix vient de cette strip, d'un REKA Voice ailleurs, ou des deux.
     float loudest = -120.0f;
+    jingleMix_.clear(0, count);
+    float* jl = jingleMix_.getWritePointer(0);
+    float* jr = jingleMix_.getWritePointer(1);
+    jingles.render(jl, jr, count);
+    const float jingleLevel = dsp::toGain(value("jingles"));
     for (int i = 0; i < count; ++i) {
+        const float jg = jingleGain_.next(jingleLevel);
+        jl[i] *= jg;
+        jr[i] *= jg;
         const float db = dsp::toDb(voice_.next(std::max(std::abs(left[i]), std::abs(right[i]))));
-        voiceDb_[static_cast<size_t>(i)] = db;
+        // Un jingle fait baisser la musique, comme la voix.
+        voiceDb_[static_cast<size_t>(i)] = std::max(db, dsp::toDb(jingle_.next(std::max(std::abs(jl[i]), std::abs(jr[i])))));
         loudest = std::max(loudest, db);
     }
     const int channel = static_cast<int>(value("link"));
     const float linked = link_.read(channel);
 
     player.render(music_, count);
-    if (const int track = player.trackNumber.load(); track != track_) {
-        track_ = track;
-        chain_.restartLeveler();
-    }
     float* ml = music_.getWritePointer(0);
     float* mr = music_.getWritePointer(1);
     const auto p = readMusicParameters(*this);
@@ -70,8 +85,8 @@ void DeckProcessor::processDsp(float* left, float* right, int count) {
     for (int i = 0; i < count; ++i) {
         voiceDelay_.process(left[i], right[i], chain_.latency());
         const float g = voiceGain_.next(gain);
-        left[i] = left[i] * g + ml[i];
-        right[i] = right[i] * g + mr[i];
+        left[i] = left[i] * g + ml[i] + jl[i];
+        right[i] = right[i] * g + mr[i] + jr[i];
         limiter_.process(left[i], right[i], ceiling); // voix + musique ne saturent jamais Discord
     }
 
@@ -86,6 +101,10 @@ void DeckProcessor::processDsp(float* left, float* right, int count) {
 
 void DeckProcessor::saveExtra(ValueTree& state) {
     state.removeChild(state.getChildWithName("LISTE"), nullptr);
+    state.removeChild(state.getChildWithName("JINGLES"), nullptr);
+    ValueTree pads("JINGLES");
+    for (const auto& path : jingles.snapshot()) pads.appendChild(ValueTree("JINGLE", {{"chemin", path}}), nullptr);
+    state.appendChild(pads, nullptr);
     int current = -1;
     ValueTree list("LISTE");
     for (const auto& path : player.snapshot(current)) list.appendChild(ValueTree("MORCEAU", {{"chemin", path}}), nullptr);
@@ -94,6 +113,12 @@ void DeckProcessor::saveExtra(ValueTree& state) {
 }
 
 void DeckProcessor::loadExtra(const ValueTree& state) {
+    StringArray pads;
+    for (const auto& item : state.getChildWithName("JINGLES")) {
+        const auto path = item["chemin"].toString();
+        pads.add(File::isAbsolutePath(path) ? path : String());
+    }
+    jingles.restore(pads);
     StringArray files;
     const auto list = state.getChildWithName("LISTE");
     for (const auto& item : list)
@@ -138,11 +163,91 @@ private:
     Icon icon_;
 };
 
+// Un jingle : clic pour lancer ou arrêter, clic droit pour choisir le fichier, ou glisser un fichier dessus.
+class PadButton : public Component, public FileDragAndDropTarget, public SettableTooltipClient {
+public:
+    PadButton(Jingles& jingles, int index) : jingles_(jingles), index_(index) {
+        setTitle("Jingle " + String(index + 1));
+        setTooltip(ui::utf8("Clic : lancer ou arrêter. Clic droit : choisir ou retirer. Tu peux aussi glisser un fichier dessus."));
+    }
+    bool isInterestedInFileDrag(const StringArray&) override { return true; }
+    void fileDragEnter(const StringArray&, int, int) override { over_ = true, repaint(); }
+    void fileDragExit(const StringArray&) override { over_ = false, repaint(); }
+    void filesDropped(const StringArray& files, int, int) override {
+        over_ = false;
+        jingles_.load(index_, File(files[0]));
+        repaint();
+    }
+    void mouseEnter(const MouseEvent&) override { repaint(); }
+    void mouseExit(const MouseEvent&) override { repaint(); }
+    void mouseDown(const MouseEvent& e) override {
+        const bool empty = jingles_.file(index_).isEmpty();
+        if (!e.mods.isPopupMenu() && !empty) {
+            jingles_.trigger(index_);
+            return;
+        }
+        if (empty) {
+            choose();
+            return;
+        }
+        PopupMenu menu;
+        menu.setLookAndFeel(&getLookAndFeel());
+        menu.addItem(1, "Changer le son...");
+        menu.addItem(2, "Retirer");
+        menu.showMenuAsync(PopupMenu::Options().withTargetComponent(this), [safe = SafePointer<PadButton>(this)](int choice) {
+            if (safe == nullptr) return;
+            if (choice == 1) safe->choose();
+            if (choice == 2) safe->jingles_.clear(safe->index_);
+            safe->repaint();
+        });
+    }
+    void refresh() {
+        const float now = jingles_.progress(index_);
+        const auto name = jingles_.file(index_);
+        if (now != progress_ || name != name_) {
+            progress_ = now;
+            name_ = name;
+            repaint();
+        }
+    }
+    void paint(Graphics& g) override {
+        const auto area = getLocalBounds().toFloat().reduced(1.0f);
+        const bool empty = name_.isEmpty();
+        g.setColour(isMouseOver() ? ui::colour::buttonHover : ui::colour::button);
+        g.fillRoundedRectangle(area, 9.0f);
+        if (progress_ > 0.0f) {
+            const Graphics::ScopedSaveState save(g);
+            g.reduceClipRegion(area.withWidth(area.getWidth() * progress_).toNearestInt());
+            g.setColour(ui::colour::amber.withAlpha(0.55f));
+            g.fillRoundedRectangle(area, 9.0f);
+        }
+        g.setColour(over_ || progress_ > 0.0f ? ui::colour::amber : ui::colour::border);
+        g.drawRoundedRectangle(area, 9.0f, over_ ? 2.0f : 1.0f);
+        g.setFont(ui::font(13.0f));
+        g.setColour(empty ? ui::colour::textMuted : ui::colour::text);
+        g.drawFittedText(empty ? "+ Jingle" : File(name_).getFileNameWithoutExtension(), getLocalBounds().reduced(8, 4), Justification::centred, 2, 0.85f);
+    }
+
+private:
+    void choose() {
+        chooser_ = std::make_unique<FileChooser>("Choisir un jingle", File::getSpecialLocation(File::userMusicDirectory), "*.wav;*.mp3;*.ogg;*.flac;*.aif;*.aiff;*.opus;*.m4a;*.wma");
+        chooser_->launchAsync(FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [safe = SafePointer<PadButton>(this)](const FileChooser& chooser) {
+            if (safe != nullptr && chooser.getResult() != File()) safe->jingles_.load(safe->index_, chooser.getResult());
+        });
+    }
+    Jingles& jingles_;
+    int index_;
+    float progress_ = 0;
+    String name_;
+    bool over_ = false;
+    std::unique_ptr<FileChooser> chooser_;
+};
+
 class DeckEditor : public ui::RekaEditor, public FileDragAndDropTarget, private ListBoxModel {
 public:
     explicit DeckEditor(DeckProcessor& p)
         : RekaEditor(p, "REKA Deck", "tes musiques, directement dans le micro", ui::colour::amber, 1000, 790), deck_(p), graph_(p), loop_(p, "loop") {
-        for (Component* c : std::initializer_list<Component*>{&list_, &previous_, &play_, &next_, &seek_, &add_, &remove_, &loop_, &shuffle_, &graph_, &enhance_, &duckPanel_, &music_, &voice_})
+        for (Component* c : std::initializer_list<Component*>{&list_, &previous_, &play_, &next_, &seek_, &add_, &remove_, &loop_, &shuffle_, &graph_, &enhance_, &padsPanel_, &duckPanel_, &music_, &voice_})
             content.addAndMakeVisible(*c);
         list_.setModel(this);
         list_.setRowHeight(30);
@@ -177,18 +282,29 @@ public:
         music_.setToggle(p, "level_on");
         music_.addKnob(p, "target", "Volume visé");
         music_.addKnob(p, "output", "Niveau");
-        voice_.addKnob(p, "voice", "Niveau");
+        music_.addKnob(p, "crossfade", "Enchaîner");
+        voice_.addKnob(p, "voice", "Voix");
+        voice_.addKnob(p, "jingles", "Jingles");
         voice_.addKnob(p, "ceiling", "Plafond");
         voice_.setSide(std::unique_ptr<Component>(meter_ = new ui::LevelMeter), 34);
 
         auto area = body();
         auto bottom = area.removeFromBottom(190);
         area.removeFromBottom(10);
-        enhance_.setBounds(area.removeFromBottom(180));
+        auto middle = area.removeFromBottom(180);
+        enhance_.setBounds(middle.removeFromLeft(560));
+        middle.removeFromLeft(10);
+        padsPanel_.setBounds(middle);
+        auto grid = middle.reduced(12, 0).withTrimmedTop(38).withTrimmedBottom(12);
+        for (int i = 0; i < Jingles::count; ++i) {
+            auto* pad = pads_.add(new PadButton(p.jingles, i));
+            content.addAndMakeVisible(pad);
+            pad->setBounds(grid.getX() + (i % 3) * grid.getWidth() / 3, grid.getY() + (i / 3) * grid.getHeight() / 2, grid.getWidth() / 3 - 6, grid.getHeight() / 2 - 6);
+        }
         area.removeFromBottom(10);
-        duckPanel_.setBounds(bottom.removeFromLeft(450));
+        duckPanel_.setBounds(bottom.removeFromLeft(400));
         bottom.removeFromLeft(10);
-        music_.setBounds(bottom.removeFromLeft(230));
+        music_.setBounds(bottom.removeFromLeft(262));
         bottom.removeFromLeft(10);
         voice_.setBounds(bottom);
 
@@ -305,6 +421,7 @@ private:
         const float left = take(deck_.outputPeak[0]), right = take(deck_.outputPeak[1]);
         meter_->push(left, right);
         graph_.push(deck_.duck, take(deck_.musicPeak));
+        for (auto* pad : pads_) pad->refresh();
         bands_->push(deck_.duck.bands);
         link_->setAlive(deck_.duck.linked.load());
         if (!seeking_) seek_.setValue(player.length() > 0 ? player.position() / player.length() : 0.0, dontSendNotification);
@@ -335,6 +452,8 @@ private:
     TextButton add_{"Ajouter..."}, remove_{"Retirer"}, shuffle_{ui::utf8("Aléatoire")};
     DuckGraph graph_;
     ui::Choice loop_;
+    ui::Panel padsPanel_{"Jingles"};
+    OwnedArray<PadButton> pads_;
     ui::Panel enhance_{"Son XXL"}, duckPanel_{"Baisse sous la voix"}, music_{"Musique"}, voice_{"Voix et sortie"};
     ui::BandBars* bands_ = nullptr;
     ui::LinkBox* link_ = nullptr;

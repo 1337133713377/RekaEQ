@@ -94,7 +94,7 @@ target_sources(RekaEq PRIVATE src/plugins/Eq.cpp src/plugins/EqEntry.cpp)
 reka_plugin(RekaMusic "REKA Music" RkMu "Musique qui s'efface sous la voix" Dynamics)
 target_sources(RekaMusic PRIVATE src/plugins/Music.cpp src/plugins/MusicShared.cpp src/plugins/MusicEntry.cpp)
 reka_plugin(RekaDeck "REKA Deck" RkDk "Lecteur de musique dans le micro" Tools)
-target_sources(RekaDeck PRIVATE src/plugins/Deck.cpp src/plugins/Player.cpp src/plugins/MusicShared.cpp src/plugins/DeckEntry.cpp)
+target_sources(RekaDeck PRIVATE src/plugins/Deck.cpp src/plugins/Player.cpp src/plugins/Jingles.cpp src/plugins/MusicShared.cpp src/plugins/DeckEntry.cpp)
 
 # Les quatre plugins réunis dans build/bundle, prêts à copier dans le dossier VST3.
 set(bundle_commands)
@@ -117,7 +117,7 @@ if(REKA_BUILD_TESTS)
     set_target_properties(reka_plugin_tests PROPERTIES WIN32_EXECUTABLE OFF)
     target_sources(reka_plugin_tests PRIVATE tests/PluginTests.cpp
         src/common/RekaProcessor.cpp src/common/Ui.cpp src/plugins/Voice.cpp src/plugins/Eq.cpp src/plugins/Music.cpp
-        src/plugins/MusicShared.cpp src/plugins/Deck.cpp src/plugins/Player.cpp)
+        src/plugins/MusicShared.cpp src/plugins/Deck.cpp src/plugins/Player.cpp src/plugins/Jingles.cpp)
     target_compile_definitions(reka_plugin_tests PRIVATE ${reka_definitions})
     target_link_libraries(reka_plugin_tests PRIVATE reka_dsp reka_assets ${reka_modules} juce::juce_recommended_config_flags)
     juce_add_console_app(reka_render PRODUCT_NAME reka_render)

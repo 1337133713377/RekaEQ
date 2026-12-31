@@ -202,6 +202,7 @@ static void deckPlaysFiles(const File& folder) {
     // La voix de la même strip baisse la musique et passe par-dessus.
     CHECK(run(deck, 0.3, 0.2f) > -18.0f);
     CHECK(deck.duck.duckDb.load() > 12.0f);
+    set(deck, "crossfade", 0);
 
     // Morceau suivant tout seul, puis arrêt à la fin de la liste.
     for (int i = 0; i < 90 && deck.player.current() == 0; ++i) {
@@ -272,6 +273,58 @@ static void calibrationListens() {
     CHECK(voice.value("gate") == gate);
 }
 
+// Trois morceaux de volumes très différents s'enchaînent en fondu : jamais de trou, jamais de bosse. Puis un jingle.
+static void deckBlendsTracks(const File& folder) {
+    std::printf("REKA Deck : enchainement et jingles\n");
+    StringArray files;
+    for (const auto& [name, level] : {std::pair{"Fort.wav", 0.7f}, {"Faible.wav", 0.05f}, {"Moyen.wav", 0.25f}}) files.add(tone(folder, name, 44100, 3.0, level).getFullPathName());
+    reka::DeckProcessor deck;
+    deck.prepareToPlay(rate, block);
+    set(deck, "enhance_on", 0);
+    set(deck, "link", 3);
+    set(deck, "target", -18);
+    set(deck, "crossfade", 0.8f);
+    set(deck, "width", 100);
+    deck.player.add(files);
+    deck.player.setPlaying(true);
+    float low = 100, high = -200;
+    int changes = 0, last = 0;
+    for (int i = 0; i < 700; ++i) {
+        const float level = run(deck, 0.01, 0.0f);
+        if (i > 30) low = std::min(low, level), high = std::max(high, level);
+        if (deck.player.current() != last) last = deck.player.current(), ++changes;
+        pump(5);
+    }
+    std::printf("  %d changements, niveau de %.1f a %.1f dB\n", changes, static_cast<double>(low), static_cast<double>(high));
+    CHECK(changes >= 2);
+    CHECK(high - low < 5.0f); // deux sinus identiques s'ajoutent en phase au milieu du fondu : +3 dB au pire
+    CHECK(low > -24.0f);
+
+    deck.player.setPlaying(false);
+    run(deck, 0.1, 0.0f);
+    CHECK(run(deck, 0.1, 0.0f) < -80.0f);
+    CHECK(deck.jingles.load(2, File(files[1])));
+    CHECK(!deck.jingles.load(1, folder.getChildFile("absent.wav")));
+    deck.jingles.trigger(2);
+    const float jingle = run(deck, 0.5, 0.0f);
+    CHECK(jingle > -24.0f && jingle < -14.0f); // enregistré très bas, il sort au volume normal
+    deck.jingles.trigger(2);                   // encore un clic : arrêt
+    run(deck, 0.1, 0.0f);
+    CHECK(run(deck, 0.1, 0.0f) < -80.0f);
+    CHECK(deck.jingles.progress(2) == 0.0f);
+
+    MemoryBlock state;
+    deck.getStateInformation(state);
+    reka::DeckProcessor copy;
+    copy.prepareToPlay(44100, block);
+    copy.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
+    pump(500);
+    CHECK(copy.jingles.file(2) == files[1]);
+    CHECK(copy.jingles.file(0).isEmpty());
+    copy.jingles.trigger(2);
+    CHECK(run(copy, 0.3, 0.0f) > -24.0f);
+}
+
 template <typename P>
 static void capture(const File& folder, const char* name, const std::function<void(P&)>& setup, const std::function<void(P&, int)>& step) {
     P p;
@@ -306,6 +359,7 @@ int main(int argc, char** argv) {
     common<reka::DeckProcessor>("REKA Deck");
     duckingAcrossPlugins();
     deckPlaysFiles(folder);
+    deckBlendsTracks(folder);
     calibrationListens();
     presets.deleteRecursively();
 
@@ -340,6 +394,9 @@ int main(int argc, char** argv) {
                                  [&](auto& p) {
                                      for (const char* name : {"Neons de minuit.wav", "Route de nuit.wav", "Derniere station.wav"}) p.player.add({tone(folder, name, 44100, 30, 0.1f).getFullPathName()});
                                      p.player.play(0);
+                                     p.jingles.load(0, tone(folder, "Generique.wav", 44100, 20, 0.1f));
+                                     p.jingles.load(1, tone(folder, "Applaudissements.wav", 44100, 5, 0.1f));
+                                     p.jingles.trigger(0);
                                  },
                                  [&](auto& p, int i) { feed(p, talking(i) ? 0.3f : 0.0002f); });
     for (const auto& wav : folder.findChildFiles(File::findFiles, false, "*.wav")) wav.deleteFile();
