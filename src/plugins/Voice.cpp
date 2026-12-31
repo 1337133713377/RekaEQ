@@ -25,6 +25,11 @@ static Layout voiceLayout() {
     addFloat(l, "comp", "Seuil du compresseur", -50, 0, -24, "dB", 0);
     addFloat(l, "ratio", "Ratio", 1, 12, 3, ": 1", 1, 3.5f);
     addFloat(l, "makeup", "Gain du compresseur", 0, 24, 4, "dB");
+    addBool(l, "radio_on", "Radio", true);
+    addFloat(l, "density", "Densité", 0, 100, 75, "%", 0);
+    addFloat(l, "body", "Corps", 0, 100, 60, "%", 0);
+    addFloat(l, "shine", "Brillance", 0, 100, 55, "%", 0);
+    addFloat(l, "power", "Puissance", 0, 12, 6, "dB");
     addFloat(l, "output", "Sortie", -24, 12, 0, "dB");
     addFloat(l, "ceiling", "Plafond", -12, 0, -2, "dB");
     addLink(l);
@@ -34,12 +39,14 @@ static Layout voiceLayout() {
 static std::vector<Preset> voicePresets() {
     const auto n = [](const char* text) { return String::fromUTF8(text); };
     return {
-        {n("Discord : voix claire"), {{"presence", 2.5f}, {"air", 1.5f}, {"low", -1.5f}}},
-        {n("Radio : grave et proche"), {{"low", 4}, {"presence", 2}, {"warmth", 35}, {"comp", -30}, {"ratio", 4.5f}, {"makeup", 8}, {"lowcut", 60}}},
-        {n("Pièce bruyante"), {{"denoise", 100}, {"gate", -42}, {"gate_release", 120}, {"lowcut", 110}, {"presence", 2}}},
-        {n("Micro-casque"), {{"low", 3}, {"presence", -1.5f}, {"air", 3}, {"deess", 65}, {"lowcut", 100}, {"warmth", 15}}},
-        {n("Naturel, délai minimum"), {{"denoise_on", 0}, {"comp", -20}, {"ratio", 2}, {"makeup", 2}, {"deess", 30}}},
-        {n("Chant sur la musique"), {{"denoise_on", 0}, {"gate_on", 0}, {"comp", -26}, {"ratio", 3.5f}, {"makeup", 6}, {"air", 3}, {"warmth", 20}}},
+        {n("Radio FM"), {}},
+        {n("Radio de nuit : grave et intime"), {{"density", 80}, {"body", 90}, {"shine", 35}, {"power", 5}, {"warmth", 30}, {"lowcut", 55}, {"presence", -1}}},
+        {n("Animateur matinale : ça claque"), {{"density", 95}, {"body", 45}, {"shine", 80}, {"power", 9}, {"presence", 2}, {"deess", 70}}},
+        {n("Bande-annonce de cinéma"), {{"density", 90}, {"body", 100}, {"shine", 50}, {"power", 7}, {"warmth", 45}, {"low", 3}, {"lowcut", 45}}},
+        {n("Pièce bruyante, son radio"), {{"denoise", 100}, {"gate", -42}, {"gate_release", 120}, {"lowcut", 100}, {"density", 60}}},
+        {n("Discord : voix claire"), {{"radio_on", 0}, {"presence", 2.5f}, {"air", 1.5f}, {"low", -1.5f}}},
+        {n("Naturel, délai minimum"), {{"radio_on", 0}, {"denoise_on", 0}, {"comp", -20}, {"ratio", 2}, {"makeup", 2}, {"deess", 30}}},
+        {n("Chant sur la musique"), {{"radio_on", 0}, {"denoise_on", 0}, {"gate_on", 0}, {"comp", -26}, {"ratio", 3.5f}, {"makeup", 6}, {"air", 3}, {"warmth", 20}}},
     };
 }
 
@@ -67,6 +74,11 @@ dsp::VoiceParams VoiceProcessor::params() const {
     p.compDb = value("comp");
     p.compRatio = value("ratio");
     p.compGainDb = value("makeup");
+    p.radioOn = isOn("radio_on");
+    p.density = value("density") * 0.01f;
+    p.body = value("body") * 0.01f;
+    p.shine = value("shine") * 0.01f;
+    p.powerDb = value("power");
     p.outputDb = value("output");
     p.ceilingDb = value("ceiling");
     return p;
@@ -78,6 +90,7 @@ void VoiceProcessor::processDsp(float* left, float* right, int count) {
     link_.publish(static_cast<int>(value("link")), m.voiceDb);
     gateDb.store(-dsp::toDb(m.gateGain), std::memory_order_relaxed);
     deessDb.store(m.deessDb, std::memory_order_relaxed);
+    for (size_t b = 0; b < dsp::broadcastBands; ++b) bands[b].store(m.bandsDb[b], std::memory_order_relaxed);
     compDb.store(m.compDb, std::memory_order_relaxed);
 }
 
@@ -86,8 +99,8 @@ namespace {
 class VoiceEditor : public ui::RekaEditor {
 public:
     explicit VoiceEditor(VoiceProcessor& p)
-        : RekaEditor(p, "REKA Voice", "ton micro, prêt pour Discord", ui::colour::green, 1000, 470), voice_(p) {
-        for (auto* panel : {&input_, &noise_, &gate_, &deess_, &tone_, &comp_, &output_}) content.addAndMakeVisible(*panel);
+        : RekaEditor(p, "REKA Voice", "ta voix comme à la radio", ui::colour::green, 1000, 660), voice_(p) {
+        for (auto* panel : {&input_, &noise_, &gate_, &deess_, &tone_, &comp_, &radio_, &output_}) content.addAndMakeVisible(*panel);
 
         input_.addKnob(p, "input", "Gain");
         input_.addKnob(p, "lowcut", "Coupe-bas");
@@ -115,6 +128,12 @@ public:
         comp_.addKnob(p, "ratio", "Ratio");
         comp_.addKnob(p, "makeup", "Gain");
         comp_.setFooter(own(compBar_ = new ui::ReductionBar(20.0f)));
+        radio_.setToggle(p, "radio_on");
+        radio_.addKnob(p, "density", "Densité");
+        radio_.addKnob(p, "body", "Corps");
+        radio_.addKnob(p, "shine", "Brillance");
+        radio_.addKnob(p, "power", "Puissance");
+        radio_.setSide(own(bands_ = new ui::BandBars), 160);
         output_.addKnob(p, "output", "Niveau");
         output_.addKnob(p, "ceiling", "Plafond");
         auto link = std::make_unique<ui::LinkBox>(p);
@@ -124,8 +143,10 @@ public:
         output_.setSide(own(outMeter_ = new ui::LevelMeter), 34);
 
         auto area = body();
-        auto top = area.removeFromTop((area.getHeight() - 10) / 2);
+        auto top = area.removeFromTop((area.getHeight() - 20) / 3);
         area.removeFromTop(10);
+        auto last = area.removeFromBottom(top.getHeight());
+        area.removeFromBottom(10);
         const auto place = [](Rectangle<int>& row, Component& c, int width) {
             c.setBounds(row.removeFromLeft(width));
             row.removeFromLeft(10);
@@ -134,9 +155,10 @@ public:
         place(top, noise_, 180);
         place(top, gate_, 260);
         place(top, deess_, top.getWidth());
-        place(area, tone_, 366);
-        place(area, comp_, 304);
-        place(area, output_, area.getWidth());
+        place(area, tone_, 520);
+        place(area, comp_, area.getWidth());
+        place(last, radio_, 676);
+        place(last, output_, last.getWidth());
         start();
     }
 
@@ -148,13 +170,15 @@ private:
         outMeter_->push(take(voice_.outputPeak[0]), take(voice_.outputPeak[1]));
         gateBar_->push(voice_.isOn("gate_on") ? voice_.gateDb.load() : 0.0f);
         deessBar_->push(voice_.deessDb.load());
+        bands_->push(voice_.bands);
         compBar_->push(voice_.compDb.load());
         const double rate = voice_.getSampleRate();
         output_.setNote(rate > 0 ? "+" + String(1000.0 * voice_.getLatencySamples() / rate, 1) + " ms" : String());
     }
 
     VoiceProcessor& voice_;
-    ui::Panel input_{"Entrée"}, noise_{"Anti-bruit"}, gate_{"Porte"}, deess_{"Dé-esseur"}, tone_{"Timbre"}, comp_{"Compresseur"}, output_{"Sortie"};
+    ui::Panel input_{"Entrée"}, noise_{"Anti-bruit"}, gate_{"Porte"}, deess_{"Dé-esseur"}, tone_{"Timbre"}, comp_{"Compresseur"}, radio_{"Radio"}, output_{"Sortie"};
+    ui::BandBars* bands_ = nullptr;
     ui::LevelMeter *inMeter_ = nullptr, *outMeter_ = nullptr;
     ui::ReductionBar *gateBar_ = nullptr, *deessBar_ = nullptr, *compBar_ = nullptr;
 };

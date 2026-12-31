@@ -5,6 +5,11 @@ namespace reka {
 using namespace juce;
 
 void addMusicParameters(Layout& l, float defaultDuckDb) {
+    addBool(l, "enhance_on", "Son XXL", true);
+    addFloat(l, "bass", "Basses", 0, 100, 55, "%", 0);
+    addFloat(l, "punch", "Rondeur des basses", 0, 100, 50, "%", 0);
+    addFloat(l, "clarity", "Clarté", 0, 100, 45, "%", 0);
+    addFloat(l, "density", "Densité", 0, 100, 40, "%", 0);
     addBool(l, "level_on", "Volume égalisé", true);
     addFloat(l, "target", "Volume visé", -36, -10, -20, "LUFS", 0);
     addBool(l, "duck_on", "Baisse sous la voix", true);
@@ -23,6 +28,11 @@ void addMusicParameters(Layout& l, float defaultDuckDb) {
 
 dsp::MusicParams readMusicParameters(const RekaProcessor& p) {
     dsp::MusicParams m;
+    m.enhanceOn = p.isOn("enhance_on");
+    m.bass = p.value("bass") * 0.01f;
+    m.punch = p.value("punch") * 0.01f;
+    m.clarity = p.value("clarity") * 0.01f;
+    m.density = p.value("density") * 0.01f;
     m.levelOn = p.isOn("level_on");
     m.targetLufs = p.value("target");
     m.duckOn = p.isOn("duck_on");
@@ -37,6 +47,17 @@ dsp::MusicParams readMusicParameters(const RekaProcessor& p) {
     m.outputDb = p.value("output");
     m.ceilingDb = p.value("ceiling");
     return m;
+}
+
+ui::BandBars* setUpEnhancer(ui::Panel& panel, RekaProcessor& p) {
+    panel.setToggle(p, "enhance_on");
+    panel.addKnob(p, "bass", "Basses");
+    panel.addKnob(p, "punch", "Rondeur");
+    panel.addKnob(p, "clarity", "Clarté");
+    panel.addKnob(p, "density", "Densité");
+    auto* bars = new ui::BandBars;
+    panel.setSide(std::unique_ptr<Component>(bars), 150);
+    return bars;
 }
 
 void DuckGraph::push(const DuckState& state, float musicPeak) {

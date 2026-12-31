@@ -9,10 +9,14 @@ namespace reka {
 void addMusicParameters(Layout&, float defaultDuckDb);
 dsp::MusicParams readMusicParameters(const RekaProcessor&);
 
+// Section « Son XXL », la même dans les deux plugins.
+ui::BandBars* setUpEnhancer(ui::Panel&, RekaProcessor&);
+
 // Niveaux partagés entre le thread audio et l'interface.
 struct DuckState {
     std::atomic<float> voiceDb{-120}, duckDb{0}, levelDb{0}, loudness{-120};
     std::atomic<bool> linked{false};
+    std::array<std::atomic<float>, dsp::broadcastBands> bands{};
 };
 
 // La voix et la musique au fil du temps : on voit la musique s'effacer sous la parole.

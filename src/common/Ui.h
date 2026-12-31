@@ -109,6 +109,16 @@ private:
     float range_, shown_ = 0.0f;
 };
 
+// Ce que fait la densité multibande : chaque bande monte ou descend en direct.
+class BandBars : public juce::Component {
+public:
+    void push(const std::array<std::atomic<float>, 4>& gainsDb);
+    void paint(juce::Graphics&) override;
+
+private:
+    std::array<float, 4> shown_{};
+};
+
 // Pastille « voix reçue » et choix du lien.
 class LinkBox : public juce::Component, public juce::SettableTooltipClient {
 public:

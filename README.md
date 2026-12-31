@@ -7,9 +7,9 @@ s'efface toute seule quand tu parles.
 
 | Plugin | À poser sur | Ce qu'il fait |
 | --- | --- | --- |
-| **REKA Voice** | ton micro | Anti-bruit, porte, dé-esseur, timbre, compresseur, limiteur |
+| **REKA Voice** | ton micro | Anti-bruit, porte, dé-esseur, puis une vraie chaîne **radio FM** |
 | **REKA EQ** | n'importe quelle entrée | Égaliseur à huit bandes avec spectre |
-| **REKA Music** | l'entrée de Spotify, du navigateur… | Égalise le volume des morceaux et les baisse sous ta voix |
+| **REKA Music** | l'entrée de Spotify, du navigateur… | **Son XXL** (basses, clarté, densité), et baisse sous ta voix |
 | **REKA Deck** | ton micro, ou une entrée libre | Lit tes fichiers audio directement dans le micro |
 
 ![REKA Voice](docs/images/reka-voice.png)
@@ -26,7 +26,7 @@ L'installateur n'est pas signé : si Windows prévient, clique sur **Information
 
 ### Avec Spotify, YouTube ou un jeu
 
-1. Sur l'entrée **Microphone** : ajoute **REKA Voice** et choisis « Discord : voix claire ».
+1. Sur l'entrée **Microphone** : ajoute **REKA Voice** et choisis « Radio FM ».
 2. Sur l'entrée **Musique** (celle où arrive Spotify) : ajoute **REKA Music**. La pastille devient verte : il reçoit ta voix.
 3. Toujours sur **Musique**, allume l'envoi **Discord**, en plus de **Monitor** pour l'entendre toi-même.
 
@@ -57,7 +57,22 @@ Discord prend la musique pour du bruit et l'efface. Dans **Paramètres → Voix 
 - **Suppression du bruit** (Krisp) : **aucune**. REKA Voice s'en charge, sur ta voix seulement ;
 - **Annulation de l'écho** : désactivée ;
 - **Contrôle automatique du gain** : désactivé ;
+- **Débit du salon** (⚙ du salon vocal) : au maximum. C'est lui qui décide de la qualité que tes amis entendent : 96 kb/s, ou plus
+  si le serveur est boosté ;
 - **Sensibilité** : coupe le réglage automatique et mets le curseur tout à gauche, sinon la musique seule ne passe pas.
+
+## Le son XXL et la voix radio
+
+**Son XXL** (REKA Music et REKA Deck) :
+
+- **Basses** renforce le grave profond ; **Rondeur** ajoute ses harmoniques, qui s'entendent même sur un téléphone ou de petits
+  écouteurs, là où le grave profond disparaît ;
+- **Clarté** recrée des aigus sur un morceau terne ou compressé ; **Densité** remplit le son sur quatre bandes.
+
+Dans Apple Music, active aussi **Réglages → Lecture → Lossless** et coupe l'**égalisation du volume** : REKA Music s'en charge.
+
+**Radio** (REKA Voice) met ta voix au même niveau de près ou de loin, équilibre ses crêtes, la compresse sur quatre bandes
+(**Densité**), lui donne du grave de proximité (**Corps**), de l'éclat (**Brillance**) et du volume (**Puissance**).
 
 ## Bon à savoir
 

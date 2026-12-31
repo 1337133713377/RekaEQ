@@ -12,6 +12,7 @@ public:
     juce::AudioProcessorEditor* createEditor() override;
 
     // Pour l'interface.
+    std::array<std::atomic<float>, dsp::broadcastBands> bands{};
     std::atomic<float> gateDb{0}, deessDb{0}, compDb{0};
 
 protected:

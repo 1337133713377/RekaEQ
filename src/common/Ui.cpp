@@ -263,8 +263,8 @@ void LevelMeter::push(float left, float right) {
 
 void LevelMeter::paint(Graphics& g) {
     constexpr float bottom = -60.0f;
-    const auto* look = dynamic_cast<Look*>(&getLookAndFeel());
-    const auto accent = look != nullptr ? look->accent : colour::blue;
+    const auto* current = dynamic_cast<Look*>(&getLookAndFeel());
+    const auto accent = current != nullptr ? current->accent : colour::blue;
     const auto area = getLocalBounds().toFloat();
     const float width = std::min(9.0f, (area.getWidth() - 3.0f) * 0.5f);
     const int segments = static_cast<int>(area.getHeight() / 4.0f);
@@ -300,6 +300,31 @@ void ReductionBar::paint(Graphics& g) {
     g.setColour(colour::textDim);
     g.setFont(font(12.0f));
     g.drawText(shown_ < 0.05f ? String("0 dB") : "-" + String(std::min(shown_, range_), 1) + " dB", text, Justification::centredRight);
+}
+
+void BandBars::push(const std::array<std::atomic<float>, 4>& gains) {
+    for (size_t b = 0; b < shown_.size(); ++b) shown_[b] += 0.4f * (gains[b].load(std::memory_order_relaxed) - shown_[b]);
+    repaint();
+}
+
+void BandBars::paint(Graphics& g) {
+    const auto* lookNow = dynamic_cast<Look*>(&getLookAndFeel());
+    const auto accent = lookNow != nullptr ? lookNow->accent : colour::blue;
+    auto area = getLocalBounds().toFloat().reduced(4.0f);
+    auto names = area.removeFromBottom(16.0f);
+    const float width = area.getWidth() / 4.0f, middle = area.getCentreY(), half = area.getHeight() * 0.5f;
+    g.setFont(font(11.0f));
+    for (int b = 0; b < 4; ++b) {
+        const auto slot = Rectangle<float>(area.getX() + width * static_cast<float>(b), area.getY(), width, area.getHeight()).reduced(5.0f, 0.0f);
+        g.setColour(colour::section);
+        g.fillRoundedRectangle(slot, 4.0f);
+        const float gain = shown_[static_cast<size_t>(b)], y = middle - jlimit(-1.0f, 1.0f, gain / 14.0f) * half;
+        g.setColour(gain >= 0.0f ? accent : colour::amber);
+        g.fillRect(slot.withTop(std::min(y, middle)).withBottom(std::max(y, middle) + 1.0f));
+        g.setColour(colour::textDim);
+        static const char* const labels[] = {"Grave", "Bas", "Haut", "Aigu"};
+        g.drawText(labels[b], names.withX(area.getX() + width * static_cast<float>(b)).withWidth(width), Justification::centred);
+    }
 }
 
 LinkBox::LinkBox(RekaProcessor& p) : choice_(p, "link") { addAndMakeVisible(choice_); }
@@ -368,8 +393,8 @@ struct RekaEditor::Header : public Component {
             attachment.sendInitialUpdate();
         }
         void paintButton(Graphics& g, bool over, bool) override {
-            const auto* look = dynamic_cast<Look*>(&getLookAndFeel());
-            const auto accent = look != nullptr ? look->accent : colour::blue;
+            const auto* current = dynamic_cast<Look*>(&getLookAndFeel());
+            const auto accent = current != nullptr ? current->accent : colour::blue;
             const bool on = getToggleState();
             drawBox(g, getLocalBounds().toFloat(), on ? accent : (over ? colour::buttonHover : colour::button), on ? accent : colour::border, 8.0f);
             const auto c = getLocalBounds().toFloat().getCentre();

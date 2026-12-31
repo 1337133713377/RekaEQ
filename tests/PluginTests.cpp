@@ -128,6 +128,7 @@ static void duckingAcrossPlugins() {
     set(music, "link", 2);
     set(voice, "denoise_on", 0);
     set(music, "level_on", 0);
+    set(music, "enhance_on", 0);
     set(music, "duck", 15);
     set(music, "carve", 0);
     const auto both = [&](double seconds, float voiceLevel) {
@@ -150,6 +151,7 @@ static void deckPlaysFiles(const File& folder) {
     reka::DeckProcessor deck;
     deck.prepareToPlay(rate, block);
     set(deck, "level_on", 0);
+    set(deck, "enhance_on", 0);
     set(deck, "link", 3); // les tests précédents viennent de parler sur le lien 1
     set(deck, "loop", 0);
     deck.player.add({a.getFullPathName(), b.getFullPathName(), folder.getChildFile("absent.mp3").getFullPathName()});

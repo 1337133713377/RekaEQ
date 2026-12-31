@@ -1,7 +1,9 @@
 // La musique, préparée pour passer sous une voix : volume égalisé, place pour la parole, baisse automatique.
 #pragma once
 
+#include "Broadcast.h"
 #include "Dynamics.h"
+#include "Leveler.h"
 
 namespace reka::dsp {
 
@@ -38,61 +40,9 @@ private:
     int hold_ = 0, holdSamples_ = 0;
 };
 
-// Rapproche doucement tous les morceaux du même volume perçu (pondération K de l'UIT-R BS.1770).
-class Leveler {
-public:
-    void prepare(double sampleRate) {
-        rate_ = sampleRate;
-        shelf_.set(kShelf(sampleRate));
-        cut_.set(Coefs::make(FilterType::LowCut, sampleRate, 38.13, 0.5003, 0.0));
-        slow_ = onePole(1500.0f, sampleRate);
-        glide_ = onePole(700.0f, sampleRate);
-        reset();
-    }
-    void reset() {
-        shelf_.reset();
-        cut_.reset();
-        power_ = 0.0;
-        weight_ = 0.0;
-        gainDb_ = 0.0f;
-    }
-    float loudness() const {
-        return weight_ > 1.0e-6 && power_ > 1.0e-12 ? static_cast<float>(-0.691 + 10.0 * std::log10(power_ / weight_)) : silenceDb;
-    }
-    float next(float left, float right, bool on, float targetLufs) {
-        const double l = cut_.process(0, shelf_.process(0, left)), r = cut_.process(1, shelf_.process(1, right));
-        const double now = l * l + r * r;
-        const double slow = static_cast<double>(slow_);
-        power_ = now + slow * (power_ - now);
-        weight_ = 1.0 + slow * (weight_ - 1.0); // corrige le départ à zéro : la mesure est juste dès le début
-        if (--countdown_ <= 0) {
-            countdown_ = 64;
-            const float measured = loudness();
-            if (!on) target_ = 0.0f;
-            else if (measured > -50.0f && weight_ > 0.1) target_ = std::clamp(targetLufs - measured, -18.0f, 12.0f);
-            // Silence entre deux morceaux : on garde le gain au lieu de monter le souffle.
-        }
-        gainDb_ = target_ + glide_ * (gainDb_ - target_);
-        return gainDb_;
-    }
-
-private:
-    // Plateau aigu de la norme : sa forme n'est pas tout à fait celle de Coefs::make.
-    static Coefs kShelf(double sampleRate) {
-        const double k = std::tan(pi * 1681.974450955533 / sampleRate), q = 0.7071752369554196;
-        const double vh = std::pow(10.0, 3.999843853973347 / 20.0), vb = std::pow(vh, 0.4996667741545416);
-        const double a0 = 1.0 + k / q + k * k;
-        return {(vh + vb * k / q + k * k) / a0, 2.0 * (k * k - vh) / a0, (vh - vb * k / q + k * k) / a0,
-                2.0 * (k * k - 1.0) / a0, (1.0 - k / q + k * k) / a0};
-    }
-
-    double rate_ = 48000.0, power_ = 0.0, weight_ = 0.0;
-    Biquad shelf_, cut_;
-    float slow_ = 0.0f, glide_ = 0.0f, gainDb_ = 0.0f, target_ = 0.0f;
-    int countdown_ = 0;
-};
-
 struct MusicParams {
+    bool enhanceOn = true;
+    float bass = 0, punch = 0, clarity = 0, density = 0; // 0 à 1
     float inputDb = 0, lowCutHz = 30;
     bool levelOn = true;
     float targetLufs = -20;
@@ -104,6 +54,7 @@ struct MusicParams {
 };
 
 struct MusicMeters {
+    std::array<float, broadcastBands> bandsDb{};
     float duckDb = 0, levelDb = 0, loudness = silenceDb;
 };
 
@@ -114,6 +65,11 @@ public:
         ducker_.prepare(sampleRate);
         leveler_.prepare(sampleRate);
         limiter_.prepare(sampleRate);
+        density_.prepare(sampleRate, musicTuning);
+        bassHarmonics_.prepare(sampleRate, 35.0, 110.0, 90.0, 380.0);
+        highHarmonics_.prepare(sampleRate, 3500.0, 7500.0, 7000.0, 17000.0);
+        monoBass_.set(Coefs::make(FilterType::LowCut, sampleRate, 110.0, 0.707, 0.0));
+        for (auto* s : {&enhance_, &bass_, &punch_, &clarity_, &densityAmount_}) s->prepare(sampleRate, 25.0f);
         for (auto* s : {&input_, &output_, &width_, &duckRange_}) s->prepare(sampleRate, 20.0f);
         reset();
     }
@@ -122,6 +78,7 @@ public:
         leveler_.reset();
         limiter_.reset();
         cut_.reset();
+        resetEnhancer();
         carve_.reset();
         duck_ = 0.0f;
         fresh_ = true;
@@ -139,6 +96,11 @@ public:
             output_.snap(out);
             width_.snap(p.width);
             duckRange_.snap(range);
+            enhance_.snap(p.enhanceOn ? 1.0f : 0.0f);
+            bass_.snap(p.bass);
+            punch_.snap(p.punch);
+            clarity_.snap(p.clarity);
+            densityAmount_.snap(p.density);
             fresh_ = false;
         }
         ducker_.set(p.thresholdDb, p.attackMs, p.holdMs, p.releaseMs);
@@ -149,11 +111,15 @@ public:
             const float gain = input_.next(in);
             float l = cut_.process(0, left[i] * gain), r = cut_.process(1, right[i] * gain);
             const float level = leveler_.next(l, r, p.levelOn, p.targetLufs);
+            const float g1 = toGain(level); // au même volume pour tous les morceaux avant d'enrichir le son
+            l *= g1;
+            r *= g1;
+            enhance(l, r, p, i % 32 == 0);
             duck_ = ducker_.next(voice != nullptr ? std::max(voice[i], voiceDb) : voiceDb);
             l = carve_.process(0, l);
             r = carve_.process(1, r);
             const float reduction = duck_ * duckRange_.next(range);
-            const float g = toGain(level - reduction) * output_.next(out);
+            const float g = toGain(-reduction) * output_.next(out);
             const float mid = 0.5f * (l + r) * g, side = 0.5f * (l - r) * g * width_.next(p.width);
             l = mid + side;
             r = mid - side;
@@ -163,12 +129,54 @@ public:
             left[i] = l;
             right[i] = r;
         }
+        if (p.enhanceOn) meters_.bandsDb = density_.gainsDb();
         meters_.loudness = leveler_.loudness();
     }
 
     const MusicMeters& meters() const { return meters_; }
 
 private:
+    void resetEnhancer() {
+        density_.reset();
+        bassHarmonics_.reset();
+        highHarmonics_.reset();
+        for (auto* f : {&monoBass_, &sub_, &air_}) f->reset();
+    }
+
+    // « Son XXL ». L'ordre compte : la densité égalise d'abord, les basses et les aigus s'ajoutent sur un son stable.
+    void enhance(float& left, float& right, const MusicParams& p, bool update) {
+        const float mix = enhance_.next(p.enhanceOn ? 1.0f : 0.0f);
+        if (mix < 1.0e-4f) {
+            if (enhancing_) resetEnhancer();
+            enhancing_ = false;
+            return;
+        }
+        enhancing_ = true;
+        const float bass = bass_.next(p.bass), punch = punch_.next(p.punch), clarity = clarity_.next(p.clarity);
+        if (update) {
+            sub_.set(Coefs::make(FilterType::LowShelf, rate_, 85.0, 0.8, 9.0 * static_cast<double>(bass)));
+            air_.set(Coefs::make(FilterType::HighShelf, rate_, 7500.0, 0.707, 5.0 * static_cast<double>(clarity)));
+        }
+        float l = left, r = right;
+        density_.process(l, r, densityAmount_.next(p.density));
+        // Basses au centre : elles gardent toute leur force quand Discord passe le micro en mono.
+        const float mid = 0.5f * (l + r), side = monoBass_.process(0, 0.5f * (l - r));
+        l = mid + side;
+        r = mid - side;
+        bassHarmonics_.process(l, r, 0.9f * punch);
+        highHarmonics_.process(l, r, 0.45f * clarity);
+        l = air_.process(0, sub_.process(0, l));
+        r = air_.process(1, sub_.process(1, r));
+        left += mix * (l - left);
+        right += mix * (r - right);
+    }
+
+    MultibandDensity density_;
+    Harmonics bassHarmonics_, highHarmonics_;
+    Biquad monoBass_, sub_, air_;
+    Smooth enhance_, bass_, punch_, clarity_, densityAmount_;
+    bool enhancing_ = false;
+
     double rate_ = 48000.0;
     Ducker ducker_;
     Leveler leveler_;

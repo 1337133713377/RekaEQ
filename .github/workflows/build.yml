@@ -63,7 +63,14 @@ jobs:
         run: |
           $modules = Get-ChildItem build/bundle -Recurse -File -Filter *.vst3
           if ($modules.Count -ne 4) { throw "$($modules.Count) plugins au lieu de 4" }
-          if ($modules | Select-String -Pattern 'VCRUNTIME140', 'MSVCP140' -SimpleMatch -Quiet) { throw 'dépend de Visual C++' }
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $dumpbin = (Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe")[-1].FullName
+          foreach ($module in $modules) {
+            $needed = & $dumpbin /nologo /dependents $module.FullName | Select-String '\.dll' | ForEach-Object { $_.Line.Trim() }
+            Write-Host "$($module.Name) : $needed"
+            if (-not ($needed -match 'KERNEL32')) { throw 'dépendances illisibles' }
+            if ($needed -match 'VCRUNTIME|MSVCP|api-ms-win-crt') { throw 'dépend de Visual C++' }
+          }
       - name: Installateur
         run: |
           choco install innosetup --no-progress -y

@@ -292,6 +292,117 @@ static void equalizerMatchesItsCurve() {
     CHECK(std::abs(Equalizer::responseDb(p, 48000, 1000) - 6.0) < 0.3);
 }
 
+// Énergie autour d'une fréquence, en dB (Goertzel).
+static float at(const Buffer& b, double freq, size_t from) {
+    double re = 0, im = 0;
+    for (size_t i = from; i < b.size(); ++i) {
+        const double w = 2 * pi * freq * static_cast<double>(i) / 48000.0;
+        re += static_cast<double>(b[i]) * std::cos(w);
+        im += static_cast<double>(b[i]) * std::sin(w);
+    }
+    return static_cast<float>(20 * std::log10(2 * std::sqrt(re * re + im * im) / static_cast<double>(b.size() - from) + 1e-12));
+}
+static float lufs(const Buffer& l, const Buffer& r) {
+    Leveler meter;
+    meter.prepare(48000);
+    for (size_t i = 0; i < l.size(); ++i) meter.next(l[i], r[i], false, 0);
+    return meter.loudness();
+}
+
+static void densityRebuildsTheSignal() {
+    // À zéro, les quatre bandes se recollent sans creux ni bosse.
+    for (double f : {40.0, 110.0, 300.0, 700.0, 2000.0, 5000.0, 12000.0}) {
+        MultibandDensity density;
+        density.prepare(48000, musicTuning);
+        auto l = sine(48000, f, 0.2f, 1.0), r = l;
+        const float before = rmsDb(l, 24000);
+        for (size_t i = 0; i < l.size(); ++i) density.process(l[i], r[i], 0.0f);
+        CHECK(std::abs(rmsDb(l, 24000) - before) < 0.1f);
+    }
+}
+
+static void musicBassAndClarity() {
+    // Un morceau pauvre : basse de 55 Hz timide, médiums, presque rien au-dessus de 7 kHz.
+    const auto song = [] {
+        auto b = sine(48000, 55, 0.05f, 6.0);
+        const auto mid = sine(48000, 600, 0.12f, 6.0), high = sine(48000, 4500, 0.03f, 6.0);
+        for (size_t i = 0; i < b.size(); ++i) b[i] += mid[i] + high[i];
+        return b;
+    };
+    Buffer out[2];
+    for (int k = 0; k < 2; ++k) {
+        MusicChain chain;
+        chain.prepare(48000);
+        MusicParams p;
+        p.enhanceOn = k == 1;
+        p.bass = 0.6f;
+        p.punch = 0.6f;
+        p.clarity = 0.5f;
+        p.density = 0.4f;
+        out[k] = song();
+        auto r = out[k];
+        inBlocks(r.size(), [&](size_t pos, int n) { chain.process(&out[k][pos], &r[pos], n, p, -120.0f); });
+        CHECK(peak(out[k]) <= toGain(-2.0f));
+    }
+    const auto gain = [&](double f) { return at(out[1], f, 144000) - at(out[0], f, 144000); };
+    SHOW(gain(55));
+    SHOW(gain(600));
+    SHOW(at(out[1], 110, 144000) - at(out[1], 55, 144000));
+    SHOW(at(out[1], 9000, 144000));
+    CHECK(gain(55) - gain(600) > 5.0f);                                  // plus de basses, par rapport au reste
+    CHECK(at(out[1], 110, 144000) > at(out[1], 55, 144000) - 22.0f);     // harmonique audible sur de petits écouteurs
+    CHECK(at(out[0], 110, 144000) < at(out[0], 55, 144000) - 60.0f);     // absente au départ
+    CHECK(at(out[1], 9000, 144000) > at(out[0], 9000, 144000) + 30.0f);  // aigus recréés
+}
+
+static void levelerHoldsDuringPauses() {
+    Leveler leveler;
+    leveler.prepare(48000);
+    float gain = 0;
+    for (float x : sine(48000, 1000, 0.1f, 6.0)) gain = leveler.next(x, x, true, -20);
+    const float before = gain;
+    SHOW(before);
+    for (int i = 0; i < 48000 * 10; ++i) gain = leveler.next(0, 0, true, -20);
+    SHOW(gain);
+    CHECK(std::abs(gain - before) < 0.3f); // dix secondes de silence : le gain n'a pas bougé
+}
+
+// Écart entre les syllabes fortes et faibles : 90e et 10e centiles du niveau sur 40 ms.
+static float syllableRange(const Buffer& b) {
+    std::vector<float> levels;
+    for (size_t i = 96000; i + 1920 <= b.size(); i += 1920) levels.push_back(rmsDb(b, i, i + 1920));
+    std::sort(levels.begin(), levels.end());
+    return levels[levels.size() * 9 / 10] - levels[levels.size() / 10];
+}
+
+static void radioVoiceIsDenseAndSteady() {
+    float loud[2], rangeIn = 0, rangeOut = 0;
+    for (int k = 0; k < 2; ++k) {
+        VoiceChain chain;
+        chain.prepare(48000);
+        VoiceParams p;
+        p.radioOn = true;
+        p.denoiseOn = false;
+        auto l = fakeVoice(48000, 8.0);
+        for (auto& x : l) x *= k == 0 ? 0.25f : 1.0f; // loin du micro, puis collé dessus : 12 dB d'écart
+        rangeIn = syllableRange(l);
+        auto r = l;
+        inBlocks(l.size(), [&](size_t pos, int n) { chain.process(&l[pos], &r[pos], n, p); });
+        CHECK(peak(l) <= toGain(-2.0f));
+        rangeOut = syllableRange(l);
+        l.erase(l.begin(), l.begin() + 48000 * 4);
+        r = l;
+        loud[k] = lufs(l, r);
+    }
+    SHOW(loud[0]);
+    SHOW(loud[1]);
+    SHOW(rangeIn);
+    SHOW(rangeOut);
+    CHECK(std::abs(loud[1] - loud[0]) < 1.5f);
+    CHECK(loud[1] > -17.0f && loud[1] < -9.0f);
+    CHECK(rangeOut < rangeIn * 0.6f);
+}
+
 static void voiceLinkCarriesLevel() {
     reka::VoiceLink voice, second, music;
     using namespace std::chrono_literals;
@@ -321,6 +432,10 @@ int main() {
         {"baisse de la musique", duckingFollowsVoice},
         {"volume egalise", levelerBringsTracksTogether},
         {"egaliseur", equalizerMatchesItsCurve},
+        {"densite : bandes recollees", densityRebuildsTheSignal},
+        {"musique : basses et clarte", musicBassAndClarity},
+        {"volume egalise : silences", levelerHoldsDuringPauses},
+        {"voix radio", radioVoiceIsDenseAndSteady},
         {"lien voix", voiceLinkCarriesLevel},
     };
     for (const auto& [name, run] : tests) {

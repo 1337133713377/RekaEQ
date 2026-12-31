@@ -1,7 +1,9 @@
 // La voix, du micro à Discord : coupe-bas, bruit, porte, timbre, dé-esseur, compresseur, chaleur, limiteur.
 #pragma once
 
+#include "Broadcast.h"
 #include "Dynamics.h"
+#include "Leveler.h"
 #include "NoiseReducer.h"
 
 namespace reka::dsp {
@@ -21,11 +23,15 @@ struct VoiceParams {
     bool compOn = true;
     float compDb = -24, compRatio = 3, compGainDb = 4;
     float warmth = 0; // 0 à 1
+    bool radioOn = false;
+    float density = 0.7f, body = 0.5f, shine = 0.5f; // 0 à 1
+    float powerDb = 6;
     float outputDb = 0, ceilingDb = -2;
 };
 
 struct VoiceMeters {
     float gateGain = 1, deessDb = 0, compDb = 0;
+    std::array<float, broadcastBands> bandsDb{};
     float voiceDb = silenceDb; // après la porte : ce qu'entendent les autres plugins REKA
 };
 
@@ -45,10 +51,18 @@ public:
         compMix_.prepare(sampleRate, 20.0f);
         switchFade_.prepare(sampleRate, 4.0f);
         voice_.prepare(sampleRate, 5.0f, 60.0f);
+        agc_.prepare(sampleRate);
+        for (auto& f : rotator_) f.set(allPass(sampleRate, 200.0, 0.6));
+        density_.prepare(sampleRate, voiceTuning);
+        bodyHarmonics_.prepare(sampleRate, 70.0, 170.0, 110.0, 520.0);
+        shineHarmonics_.prepare(sampleRate, 2500.0, 6500.0, 5500.0, 15000.0);
+        for (auto* s : {&agcMix_, &radioMix_, &densityAmount_, &body_, &shine_, &power_}) s->prepare(sampleRate, 25.0f);
         reset();
     }
 
     void reset() {
+        agc_.reset();
+        resetRadio();
         noise_.reset();
         gate_.reset();
         comp_.reset();
@@ -71,6 +85,12 @@ public:
             compMix_.snap(p.compOn ? 1.0f : 0.0f);
             tone_ = {p.lowCutHz, p.lowDb, p.presenceDb, p.airDb};
             denoising_ = p.denoiseOn;
+            agcMix_.snap(p.radioOn ? 1.0f : 0.0f);
+            radioMix_.snap(p.radioOn ? 1.0f : 0.0f);
+            densityAmount_.snap(p.density);
+            body_.snap(p.body);
+            shine_.snap(p.shine);
+            power_.snap(p.powerDb);
             fresh_ = false;
         }
         const float inputGain = toGain(p.inputDb), outputGain = toGain(p.outputDb + (p.compOn ? p.compGainDb : 0.0f));
@@ -117,6 +137,11 @@ public:
             const float voice = voice_.next(std::max(std::abs(l), std::abs(r)));
             meters_.voiceDb = std::max(meters_.voiceDb, toDb(voice));
 
+            // Près ou loin du micro, la voix arrive au même niveau dans la suite de la chaîne.
+            const float even = toGain(agc_.next(l, r, true, -16.0f, 26.0f) * agcMix_.next(p.radioOn ? 1.0f : 0.0f));
+            l *= even;
+            r *= even;
+
             for (size_t f = 1; f < filters_.size(); ++f) {
                 l = filters_[f].process(0, l);
                 r = filters_[f].process(1, r);
@@ -127,17 +152,78 @@ public:
             meters_.compDb = std::max(meters_.compDb, reduction);
             const float gain = toGain(-reduction) * output_.next(outputGain);
             const float drive = drive_.next(p.warmth);
-            l = warm(l * gain, drive);
-            r = warm(r * gain, drive);
+            l *= gain;
+            r *= gain;
+            radio(l, r, p, i % 32 == 0);
+            l = warm(l, drive);
+            r = warm(r, drive);
             limiter_.process(l, r, ceiling);
             left[i] = l;
             right[i] = r;
         }
+        if (p.radioOn) meters_.bandsDb = density_.gainsDb();
     }
 
     const VoiceMeters& meters() const { return meters_; }
 
 private:
+    void resetRadio() {
+        for (auto& f : rotator_) f.reset();
+        density_.reset();
+        bodyHarmonics_.reset();
+        shineHarmonics_.reset();
+        bodyShelf_.reset();
+        shineShelf_.reset();
+    }
+
+    // La chaîne d'une antenne FM : phase, densité sur quatre bandes, corps, brillance, puissance.
+    void radio(float& left, float& right, const VoiceParams& p, bool update) {
+        const float mix = radioMix_.next(p.radioOn ? 1.0f : 0.0f);
+        if (mix < 1.0e-4f) {
+            if (onAir_) resetRadio();
+            onAir_ = false;
+            return;
+        }
+        onAir_ = true;
+        const float body = body_.next(p.body), shine = shine_.next(p.shine);
+        if (update) {
+            bodyShelf_.set(Coefs::make(FilterType::Bell, rate_, 115.0, 0.8, 7.0 * static_cast<double>(body)));
+            shineShelf_.set(Coefs::make(FilterType::HighShelf, rate_, 6000.0, 0.707, 6.0 * static_cast<double>(shine)));
+        }
+        float l = left, r = right;
+        // Une voix a des crêtes bien plus hautes d'un côté que de l'autre. Tourner la phase les équilibre :
+        // on gagne du volume sans rien écraser.
+        for (auto& f : rotator_) {
+            l = f.process(0, l);
+            r = f.process(1, r);
+        }
+        density_.process(l, r, densityAmount_.next(p.density));
+        bodyHarmonics_.process(l, r, 0.6f * body);
+        shineHarmonics_.process(l, r, 0.4f * shine);
+        const float power = toGain(2.0f + power_.next(p.powerDb)) /* 2 dB : ramène au niveau d'antenne */;
+        l = shineShelf_.process(0, bodyShelf_.process(0, l)) * power;
+        r = shineShelf_.process(1, bodyShelf_.process(1, r)) * power;
+        // Écrêtage doux des crêtes les plus hautes, pour que le limiteur n'ait presque rien à faire.
+        l = softClip(l);
+        r = softClip(r);
+        left += mix * (l - left);
+        right += mix * (r - right);
+    }
+
+    // Transparent jusqu'à -6 dB, puis arrondi vers 0 dB.
+    static float softClip(float x) {
+        const float a = std::abs(x);
+        return a <= 0.5f ? x : std::copysign(0.5f + 0.5f * std::tanh((a - 0.5f) * 2.0f), x);
+    }
+
+    Leveler agc_;
+    std::array<Biquad, 4> rotator_;
+    MultibandDensity density_;
+    Harmonics bodyHarmonics_, shineHarmonics_;
+    Biquad bodyShelf_, shineShelf_;
+    Smooth agcMix_, radioMix_, densityAmount_, body_, shine_, power_;
+    bool onAir_ = false;
+
     // Saturation douce : le gain au repos reste de 1, seules les crêtes s'arrondissent.
     static float warm(float x, float amount) {
         if (amount < 1.0e-4f) return x;

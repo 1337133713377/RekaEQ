@@ -16,8 +16,10 @@ static Layout deckLayout() {
 static std::vector<Preset> deckPresets() {
     const auto n = [](const char* text) { return String::fromUTF8(text); };
     return {
-        {n("Discord : fond discret"), {{"target", -28}, {"duck", 14}}},
-        {n("Discord : soirée musique"), {{"target", -18}, {"duck", 10}, {"release", 900}}},
+        {n("Gros son"), {}},
+        {n("Basses énormes"), {{"bass", 90}, {"punch", 85}, {"clarity", 50}, {"density", 50}, {"target", -18}}},
+        {n("Soirée"), {{"bass", 65}, {"punch", 55}, {"clarity", 60}, {"density", 65}, {"target", -16}, {"duck", 10}, {"release", 900}}},
+        {n("Fond discret"), {{"target", -28}, {"duck", 14}, {"bass", 30}, {"punch", 30}, {"clarity", 25}}},
         {n("Animateur radio"), {{"target", -18}, {"duck", 20}, {"attack", 25}, {"hold", 700}, {"release", 1400}, {"carve", 60}}},
         {n("Karaoké : la musique reste"), {{"target", -20}, {"duck_on", 0}, {"loop", 0}}},
     };
@@ -76,6 +78,7 @@ void DeckProcessor::processDsp(float* left, float* right, int count) {
     const auto& m = chain_.meters();
     duck.voiceDb.store(std::max(loudest, linked), std::memory_order_relaxed);
     duck.linked.store(link_.isAlive(channel) || loudest > -80.0f, std::memory_order_relaxed);
+    for (size_t b = 0; b < dsp::broadcastBands; ++b) duck.bands[b].store(m.bandsDb[b], std::memory_order_relaxed);
     duck.duckDb.store(m.duckDb, std::memory_order_relaxed);
     duck.levelDb.store(m.levelDb, std::memory_order_relaxed);
     duck.loudness.store(m.loudness, std::memory_order_relaxed);
@@ -138,8 +141,8 @@ private:
 class DeckEditor : public ui::RekaEditor, public FileDragAndDropTarget, private ListBoxModel {
 public:
     explicit DeckEditor(DeckProcessor& p)
-        : RekaEditor(p, "REKA Deck", "tes musiques, directement dans le micro", ui::colour::amber, 1000, 620), deck_(p), graph_(p), loop_(p, "loop") {
-        for (Component* c : std::initializer_list<Component*>{&list_, &previous_, &play_, &next_, &seek_, &add_, &remove_, &loop_, &shuffle_, &graph_, &duckPanel_, &music_, &voice_})
+        : RekaEditor(p, "REKA Deck", "tes musiques, directement dans le micro", ui::colour::amber, 1000, 790), deck_(p), graph_(p), loop_(p, "loop") {
+        for (Component* c : std::initializer_list<Component*>{&list_, &previous_, &play_, &next_, &seek_, &add_, &remove_, &loop_, &shuffle_, &graph_, &enhance_, &duckPanel_, &music_, &voice_})
             content.addAndMakeVisible(*c);
         list_.setModel(this);
         list_.setRowHeight(30);
@@ -162,6 +165,7 @@ public:
         shuffle_.setClickingTogglesState(true);
         shuffleAttachment_ = std::make_unique<AudioProcessorValueTreeState::ButtonAttachment>(p.apvts, "shuffle", shuffle_);
 
+        bands_ = setUpEnhancer(enhance_, p);
         duckPanel_.setToggle(p, "duck_on");
         duckPanel_.addKnob(p, "duck", "Baisse");
         duckPanel_.addKnob(p, "threshold", "Seuil");
@@ -179,6 +183,8 @@ public:
 
         auto area = body();
         auto bottom = area.removeFromBottom(190);
+        area.removeFromBottom(10);
+        enhance_.setBounds(area.removeFromBottom(180));
         area.removeFromBottom(10);
         duckPanel_.setBounds(bottom.removeFromLeft(450));
         bottom.removeFromLeft(10);
@@ -299,6 +305,7 @@ private:
         const float left = take(deck_.outputPeak[0]), right = take(deck_.outputPeak[1]);
         meter_->push(left, right);
         graph_.push(deck_.duck, take(deck_.musicPeak));
+        bands_->push(deck_.duck.bands);
         link_->setAlive(deck_.duck.linked.load());
         if (!seeking_) seek_.setValue(player.length() > 0 ? player.position() / player.length() : 0.0, dontSendNotification);
         if (play_.active != player.isPlaying()) {
@@ -328,7 +335,8 @@ private:
     TextButton add_{"Ajouter..."}, remove_{"Retirer"}, shuffle_{ui::utf8("Aléatoire")};
     DuckGraph graph_;
     ui::Choice loop_;
-    ui::Panel duckPanel_{"Baisse sous la voix"}, music_{"Musique"}, voice_{"Voix et sortie"};
+    ui::Panel enhance_{"Son XXL"}, duckPanel_{"Baisse sous la voix"}, music_{"Musique"}, voice_{"Voix et sortie"};
+    ui::BandBars* bands_ = nullptr;
     ui::LinkBox* link_ = nullptr;
     ui::LevelMeter* meter_ = nullptr;
     std::unique_ptr<AudioProcessorValueTreeState::ButtonAttachment> shuffleAttachment_;
