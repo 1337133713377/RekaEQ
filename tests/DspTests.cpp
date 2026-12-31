@@ -400,7 +400,7 @@ static void radioVoiceIsDenseAndSteady() {
     SHOW(rangeOut);
     CHECK(std::abs(loud[1] - loud[0]) < 1.5f);
     CHECK(loud[1] > -17.0f && loud[1] < -9.0f);
-    CHECK(rangeOut < rangeIn * 0.6f);
+    CHECK(rangeOut < rangeIn * 0.7f);
 }
 
 static void voiceLinkCarriesLevel() {

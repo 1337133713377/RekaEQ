@@ -383,13 +383,62 @@ void LinkBox::resized() { choice_.setBounds(getLocalBounds().withTrimmedLeft(20)
 // --- Fenêtre ----------------------------------------------------------------------------------------------------
 
 struct RekaEditor::Header : public Component {
-    Header(RekaProcessor& p, const char* title, const char* subtitle) : title_(utf8(title)), subtitle_(utf8(subtitle)), power(p, "bypass") {
+    static constexpr int userFirst = 1000, saveId = 9001, deleteId = 9002;
+
+    // Réglages fournis, puis ceux de l'utilisateur, puis enregistrer et supprimer.
+    void fill() {
+        presets.clear(dontSendNotification);
+        for (size_t i = 0; i < processor.presets().size(); ++i) presets.addItem(processor.presets()[i].name, static_cast<int>(i) + 1);
+        mine = processor.userPresets();
+        if (!mine.isEmpty()) presets.addSectionHeading(utf8("Mes réglages"));
+        for (int i = 0; i < mine.size(); ++i) presets.addItem(mine[i], userFirst + i);
+        presets.addSeparator();
+        presets.addItem("Enregistrer sous...", saveId);
+        if (mine.contains(processor.presetName())) presets.addItem(utf8("Supprimer « ") + processor.presetName() + utf8(" »"), deleteId);
+    }
+
+    void chosen(int id) {
+        if (id == saveId) {
+            askName();
+        } else if (id == deleteId) {
+            processor.deleteUserPreset(processor.presetName());
+            processor.apvts.state.setProperty("preset", "", nullptr);
+        } else if (id >= userFirst) {
+            processor.loadUserPreset(mine[id - userFirst]);
+        } else if (id > 0) {
+            processor.applyPreset(id - 1);
+        }
+        if (id > 0) fill();
+    }
+
+    void askName() {
+        dialog = std::make_unique<AlertWindow>(utf8("Enregistrer mes réglages"), utf8("Donne-leur un nom :"), MessageBoxIconType::NoIcon, this);
+        dialog->setLookAndFeel(&getLookAndFeel());
+        dialog->addTextEditor("nom", mine.contains(processor.presetName()) ? processor.presetName() : String());
+        dialog->addButton("Enregistrer", 1, KeyPress(KeyPress::returnKey));
+        dialog->addButton("Annuler", 0, KeyPress(KeyPress::escapeKey));
+        dialog->enterModalState(true, ModalCallbackFunction::create([safe = SafePointer<Header>(this)](int result) {
+            if (safe == nullptr || safe->dialog == nullptr) return;
+            if (result == 1) safe->processor.saveUserPreset(safe->dialog->getTextEditorContents("nom"));
+            safe->dialog->setVisible(false);
+            safe->fill();
+        }));
+    }
+
+    ~Header() override {
+        if (dialog != nullptr) dialog->setLookAndFeel(nullptr);
+    }
+
+    Header(RekaProcessor& p, const char* title, const char* subtitle) : processor(p), title_(utf8(title)), subtitle_(utf8(subtitle)), power(p, "bypass") {
         logo_ = ImageCache::getFromMemory(BinaryData::reka_mark_png, BinaryData::reka_mark_pngSize);
         presets.setTextWhenNothingSelected(utf8("Réglages prêts…"));
-        for (size_t i = 0; i < p.presets().size(); ++i) presets.addItem(p.presets()[i].name, static_cast<int>(i) + 1);
-        presets.onChange = [this, &p] {
-            if (presets.getSelectedId() > 0) p.applyPreset(presets.getSelectedId() - 1);
-        };
+        fill();
+        presets.onChange = [this] { chosen(presets.getSelectedId()); };
+        for (auto* b : {&undo, &redo}) addAndMakeVisible(*b);
+        undo.setTooltip("Annuler");
+        redo.setTooltip(utf8("Rétablir"));
+        undo.onClick = [&p] { p.markUndo(), p.undo.undo(); };
+        redo.onClick = [&p] { p.undo.redo(); };
         compare.onClick = [this, &p] {
             p.swapAB();
             compare.setButtonText(p.showingB() ? "B" : "A");
@@ -412,7 +461,7 @@ struct RekaEditor::Header : public Component {
         area.removeFromLeft(GlyphArrangement::getStringWidthInt(name, title_) + 14);
         g.setFont(font(13.0f));
         g.setColour(colour::textDim);
-        g.drawText(subtitle_, area.withTrimmedRight(334), Justification::centredLeft);
+        g.drawText(subtitle_, area.withTrimmedRight(380), Justification::centredLeft);
     }
     void resized() override {
         auto area = getLocalBounds().reduced(16, 15);
@@ -420,7 +469,11 @@ struct RekaEditor::Header : public Component {
         area.removeFromRight(10);
         compare.setBounds(area.removeFromRight(34));
         area.removeFromRight(10);
-        presets.setBounds(area.removeFromRight(230));
+        redo.setBounds(area.removeFromRight(28));
+        area.removeFromRight(4);
+        undo.setBounds(area.removeFromRight(28));
+        area.removeFromRight(10);
+        presets.setBounds(area.removeFromRight(206));
     }
 
     // Le réglage « bypass » se lit à l'envers : allumé quand le plugin travaille.
@@ -449,6 +502,27 @@ struct RekaEditor::Header : public Component {
         ParameterAttachment attachment;
     };
 
+    // Flèche courbe, vers la gauche ou la droite.
+    struct Arrow : public Button {
+        explicit Arrow(bool back) : Button(back ? "Annuler" : "Refaire"), back_(back) {}
+        void paintButton(Graphics& g, bool over, bool) override {
+            drawBox(g, getLocalBounds().toFloat(), over && isEnabled() ? colour::buttonHover : colour::button, colour::border, 8.0f);
+            g.setColour(isEnabled() ? colour::text : colour::textMuted.withAlpha(0.5f));
+            const auto place = AffineTransform::scale(back_ ? 1.0f : -1.0f, 1.0f).translated(getLocalBounds().toFloat().getCentre());
+            Path arc;
+            arc.addCentredArc(0, 1.5f, 5.0f, 5.0f, 0.0f, -1.3f, 2.2f, true);
+            g.strokePath(arc, PathStrokeType(1.8f), place);
+            Path head;
+            head.addTriangle(-8.5f, -0.5f, -1.8f, -0.5f, -5.2f, 4.2f);
+            g.fillPath(head, place);
+        }
+        bool back_;
+    };
+
+    RekaProcessor& processor;
+    StringArray mine;
+    std::unique_ptr<AlertWindow> dialog;
+    Arrow undo{true}, redo{false};
     String title_, subtitle_;
     Image logo_;
     ComboBox presets;
@@ -501,6 +575,12 @@ void RekaEditor::showPreset() {
 }
 
 void RekaEditor::timerCallback() {
+    // Un geste complet s'annule d'un coup : on ne coupe pas pendant qu'un bouton de souris est enfoncé.
+    const bool pressed = ModifierKeys::getCurrentModifiersRealtime().isAnyMouseButtonDown();
+    if (!pressed && (wasPressed_ || processor_.undo.getNumActionsInCurrentTransaction() > 0)) processor_.markUndo();
+    wasPressed_ = pressed;
+    header_->undo.setEnabled(processor_.undo.canUndo());
+    header_->redo.setEnabled(processor_.undo.canRedo());
     showPreset();
     refresh();
 }

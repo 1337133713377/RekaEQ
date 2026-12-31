@@ -12,7 +12,7 @@ void addMusicParameters(Layout& l, float defaultDuckDb) {
     addFloat(l, "density", "Densité", 0, 100, 40, "%", 0);
     for (int b = 1; b <= 4; ++b) addFloat(l, ("trim" + String(b)).toRawUTF8(), ("Bande " + String(b)).toRawUTF8(), -12, 12, 0, "dB");
     addBool(l, "level_on", "Volume égalisé", true);
-    addFloat(l, "target", "Volume visé", -36, -10, -20, "LUFS", 0);
+    addFloat(l, "target", "Volume visé", -36, -10, -17, "LUFS", 0);
     addBool(l, "duck_on", "Baisse sous la voix", true);
     addFloat(l, "duck", "Baisse", 0, 40, defaultDuckDb, "dB", 0);
     addFloat(l, "threshold", "Seuil de la voix", -70, -10, -45, "dB", 0);

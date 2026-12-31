@@ -96,7 +96,51 @@ dsp::VoiceParams VoiceProcessor::params() const {
     return p;
 }
 
+void VoiceProcessor::startCalibration() {
+    recording_ = false;
+    recorded_ = 0;
+    const auto samples = static_cast<size_t>(std::max(8000.0, getSampleRate()) * calibrationSeconds);
+    const ScopedLock lock(getCallbackLock()); // un instant : le thread audio ne doit pas voir le tampon changer
+    for (auto& channel : take_) channel.assign(samples, 0.0f);
+    recording_ = true;
+}
+
+dsp::Calibration VoiceProcessor::finishCalibration() {
+    recording_ = false;
+    const auto c = dsp::calibrate(take_[0], take_[1], getSampleRate());
+    recorded_ = 0;
+    if (c.problem != dsp::Calibration::Problem::None) return c;
+    markUndo();
+    const auto apply = [this](const char* id, float v) {
+        auto* p = apvts.getParameter(id);
+        p->beginChangeGesture();
+        p->setValueNotifyingHost(p->convertTo0to1(v));
+        p->endChangeGesture();
+    };
+    apply("mode", static_cast<float>(c.input));
+    apply("input", c.inputGainDb);
+    apply("gate_on", 1);
+    apply("gate", c.gateDb);
+    apply("denoise", c.denoise);
+    apply("lowcut", c.lowCutHz);
+    apply("low", c.lowDb);
+    apply("presence", c.presenceDb);
+    apply("air", c.airDb);
+    apply("deess_on", 1);
+    apply("deess", c.deess);
+    apply("deess_freq", c.deessHz);
+    markUndo();
+    return c;
+}
+
 void VoiceProcessor::processDsp(float* left, float* right, int count) {
+    if (recording_.load(std::memory_order_acquire)) { // le son brut, avant tout traitement
+        const size_t at = recorded_.load(std::memory_order_relaxed), n = std::min(static_cast<size_t>(count), take_[0].size() - at);
+        std::copy_n(left, n, take_[0].begin() + static_cast<std::ptrdiff_t>(at));
+        std::copy_n(right, n, take_[1].begin() + static_cast<std::ptrdiff_t>(at));
+        recorded_.store(at + n, std::memory_order_release);
+        if (at + n == take_[0].size()) recording_ = false;
+    }
     chain_.process(left, right, count, params());
     const auto& m = chain_.meters();
     link_.publish(static_cast<int>(value("link")), m.voiceDb);
@@ -107,6 +151,42 @@ void VoiceProcessor::processDsp(float* left, float* right, int count) {
 }
 
 namespace {
+
+// Compte rendu du réglage automatique, posé sur la fenêtre. Un clic le ferme.
+class Report : public Component {
+public:
+    Report() { setInterceptsMouseClicks(true, false); }
+    void show(const String& title, const StringArray& lines) {
+        title_ = title;
+        lines_ = lines;
+        setVisible(true);
+        toFront(false);
+        repaint();
+    }
+    void mouseUp(const MouseEvent&) override { setVisible(false); }
+    void paint(Graphics& g) override {
+        g.fillAll(ui::colour::window.withAlpha(0.82f));
+        auto card = getLocalBounds().withSizeKeepingCentre(620, 130 + 30 * lines_.size());
+        g.setColour(ui::colour::panel);
+        g.fillRoundedRectangle(card.toFloat(), 14.0f);
+        g.setColour(ui::colour::green);
+        g.drawRoundedRectangle(card.toFloat(), 14.0f, 1.5f);
+        card.reduce(30, 22);
+        g.setColour(ui::colour::text);
+        g.setFont(ui::font(20.0f, true));
+        g.drawText(title_, card.removeFromTop(38), Justification::centredLeft);
+        g.setFont(ui::font(15.0f));
+        g.setColour(ui::colour::textDim);
+        for (const auto& line : lines_) g.drawFittedText(line, card.removeFromTop(30), Justification::centredLeft, 1, 0.8f);
+        g.setColour(ui::colour::textMuted);
+        g.setFont(ui::font(13.0f));
+        g.drawText("Clique pour fermer", card, Justification::bottomRight);
+    }
+
+private:
+    String title_;
+    StringArray lines_;
+};
 
 class VoiceEditor : public ui::RekaEditor {
 public:
@@ -160,6 +240,16 @@ public:
         output_.setFooter(std::move(link));
         output_.setSide(own(outMeter_ = new ui::LevelMeter), 34);
 
+        learn_.setTooltip(ui::utf8("Parle normalement pendant dix secondes, avec quelques pauses : le micro, la porte, l'anti-bruit et le timbre se règlent tout seuls."));
+        learn_.onClick = [this] {
+            if (voice_.isCalibrating()) voice_.cancelCalibration(), learning_ = false;
+            else voice_.startCalibration(), learning_ = true;
+        };
+        content.addAndMakeVisible(learn_);
+        learn_.setBounds(410, 15, 196, 30);
+        content.addChildComponent(report_);
+        report_.setBounds(content.getLocalBounds());
+
         auto area = body();
         auto top = area.removeFromTop((area.getHeight() - 20) / 3);
         area.removeFromTop(10);
@@ -183,7 +273,38 @@ public:
 private:
     static std::unique_ptr<Component> own(Component* c) { return std::unique_ptr<Component>(c); }
 
+    void refreshLearning() {
+        if (!learning_) {
+            learn_.setButtonText(ui::utf8("Régler sur ma voix"));
+            learn_.setToggleState(false, dontSendNotification);
+            return;
+        }
+        const float done = voice_.calibrationProgress();
+        learn_.setToggleState(true, dontSendNotification);
+        learn_.setButtonText("Parle... " + String(static_cast<int>(std::ceil(10.0f * (1.0f - done)))) + " s");
+        if (done < 1.0f) return;
+        learning_ = false;
+        const auto c = voice_.finishCalibration();
+        using Problem = dsp::Calibration::Problem;
+        const auto db = [](float v) { return String(roundToInt(v)) + " dB"; };
+        if (c.problem != Problem::None) {
+            report_.show(ui::utf8("Je n'ai pas entendu ta voix"),
+                         {c.problem == Problem::TooQuiet ? ui::utf8("Le micro est presque muet : vérifie son entrée dans REKA et son volume dans Windows.")
+                                                         : ui::utf8("Le son ne ressemble pas à de la parole avec des pauses. Coupe la musique et réessaie."),
+                          ui::utf8("Aucun réglage n'a été changé.")});
+            return;
+        }
+        StringArray lines{ui::utf8("Voix : ") + db(c.speechDb) + ui::utf8(", bruit de fond : ") + db(c.noiseDb) + ui::utf8(". Anti-bruit à ") + String(roundToInt(c.denoise)) + " %, porte à " + db(c.gateDb),
+                          "Gain du micro : " + String(c.inputGainDb > 0 ? "+" : "") + db(c.inputGainDb) + (c.input == 0 ? String() : ui::utf8(c.input == 1 ? ", micro pris à gauche" : ", micro pris à droite")),
+                          ui::utf8("Timbre : grave ") + String(c.lowDb, 1) + ui::utf8(", présence ") + String(c.presenceDb, 1) + ", air " + String(c.airDb, 1) + " dB",
+                          ui::utf8("Dé-esseur : ") + String(roundToInt(c.deess)) + ui::utf8(" % à ") + String(roundToInt(c.deessHz)) + " Hz"};
+        if (c.pitchHz > 0) lines.add(ui::utf8("Hauteur de ta voix : ") + String(roundToInt(c.pitchHz)) + " Hz, coupe-bas à " + String(roundToInt(c.lowCutHz)) + " Hz");
+        if (c.clipped) lines.add(ui::utf8("Attention : ton micro sature. Baisse son gain sur la carte son ou dans Windows, puis recommence."));
+        report_.show(ui::utf8("C'est réglé sur ta voix"), lines);
+    }
+
     void refresh() override {
+        refreshLearning();
         inMeter_->push(take(voice_.inputPeak[0]), take(voice_.inputPeak[1]));
         outMeter_->push(take(voice_.outputPeak[0]), take(voice_.outputPeak[1]));
         gateBar_->push(voice_.isOn("gate_on") ? voice_.gateDb.load() : 0.0f);
@@ -195,6 +316,9 @@ private:
     }
 
     VoiceProcessor& voice_;
+    TextButton learn_;
+    Report report_;
+    bool learning_ = false;
     ui::Panel input_{"Entrée"}, noise_{"Anti-bruit"}, gate_{"Porte"}, deess_{"Dé-esseur"}, tone_{"Timbre"}, comp_{"Compresseur"}, radio_{"Radio"}, output_{"Sortie"};
     ui::BandBars* bands_ = nullptr;
     ui::LevelMeter *inMeter_ = nullptr, *outMeter_ = nullptr;

@@ -41,28 +41,89 @@ static Layout withBypass(Layout layout) {
 
 RekaProcessor::RekaProcessor(const String& name, Layout layout, std::vector<Preset> presets)
     : AudioProcessor(BusesProperties().withInput("Entrée", AudioChannelSet::stereo()).withOutput("Sortie", AudioChannelSet::stereo())),
-      apvts(*this, nullptr, "REKA", withBypass(std::move(layout))), name_(name), presets_(std::move(presets)) {
+      apvts(*this, &undo, "REKA", withBypass(std::move(layout))), name_(name), presets_(std::move(presets)) {
     bypass_ = apvts.getParameter("bypass");
     startTimerHz(10);
 }
 
 RekaProcessor::~RekaProcessor() { stopTimer(); }
 
+bool RekaProcessor::isWiring(const String& id) { return id == "bypass" || id == "link" || id == "mode"; }
+
+void RekaProcessor::setParameter(RangedAudioParameter& parameter, float target) {
+    if (std::abs(parameter.getValue() - target) <= 1.0e-6f) return;
+    parameter.beginChangeGesture();
+    parameter.setValueNotifyingHost(target);
+    parameter.endChangeGesture();
+}
+
+static File& presetRoot() {
+    static File root = File::getSpecialLocation(File::userApplicationDataDirectory).getChildFile("REKA").getChildFile("Plugins");
+    return root;
+}
+
+void RekaProcessor::setPresetRoot(const File& root) { presetRoot() = root; }
+
+File RekaProcessor::presetFile(const String& name) const {
+    const auto clean = File::createLegalFileName(name.trim()).trimCharactersAtStart(".").substring(0, 80);
+    return clean.isEmpty() ? File() : presetRoot().getChildFile(name_).getChildFile(clean + ".rekapreset");
+}
+
+StringArray RekaProcessor::userPresets() const {
+    StringArray names;
+    for (const auto& file : presetRoot().getChildFile(name_).findChildFiles(File::findFiles, false, "*.rekapreset")) names.add(file.getFileNameWithoutExtension());
+    names.sortNatural();
+    return names;
+}
+
+bool RekaProcessor::saveUserPreset(const String& name) {
+    const auto file = presetFile(name);
+    if (file == File() || !file.getParentDirectory().createDirectory()) return false;
+    XmlElement xml("REKA_PRESET");
+    xml.setAttribute("plugin", name_);
+    for (auto* parameter : getParameters())
+        if (auto* ranged = dynamic_cast<RangedAudioParameter*>(parameter); ranged != nullptr && !isWiring(ranged->paramID)) {
+            auto* item = xml.createNewChildElement("R");
+            item->setAttribute("id", ranged->paramID);
+            item->setAttribute("v", static_cast<double>(ranged->convertFrom0to1(ranged->getValue())));
+        }
+    if (!xml.writeTo(file)) return false;
+    apvts.state.setProperty("preset", file.getFileNameWithoutExtension(), nullptr);
+    return true;
+}
+
+bool RekaProcessor::loadUserPreset(const String& name) {
+    const auto xml = parseXML(presetFile(name));
+    if (xml == nullptr || !xml->hasTagName("REKA_PRESET") || xml->getStringAttribute("plugin") != name_) return false;
+    markUndo();
+    for (auto* parameter : getParameters())
+        if (auto* ranged = dynamic_cast<RangedAudioParameter*>(parameter); ranged != nullptr && !isWiring(ranged->paramID)) {
+            const auto* item = xml->getChildByAttribute("id", ranged->paramID); // absent (réglage plus récent) : valeur de départ
+            const auto v = item != nullptr ? static_cast<float>(item->getDoubleAttribute("v")) : ranged->convertFrom0to1(ranged->getDefaultValue());
+            if (std::isfinite(v)) setParameter(*ranged, ranged->convertTo0to1(v));
+        }
+    markUndo();
+    apvts.state.setProperty("preset", name, nullptr);
+    return true;
+}
+
+void RekaProcessor::deleteUserPreset(const String& name) {
+    if (const auto file = presetFile(name); file.existsAsFile()) file.moveToTrash();
+}
+
 void RekaProcessor::applyPreset(int index) {
     if (!isPositiveAndBelow(index, static_cast<int>(presets_.size()))) return;
     const auto& preset = presets_[static_cast<size_t>(index)];
+    markUndo();
     for (auto* parameter : getParameters()) {
         auto* ranged = dynamic_cast<RangedAudioParameter*>(parameter);
-        if (ranged == nullptr || ranged == bypass_ || ranged->paramID == "link" || ranged->paramID == "mode") continue; // branchement, pas son
+        if (ranged == nullptr || isWiring(ranged->paramID)) continue;
         float target = ranged->getDefaultValue();
         for (const auto& [id, v] : preset.values)
             if (ranged->paramID == id) target = ranged->convertTo0to1(v);
-        if (std::abs(ranged->getValue() - target) > 1.0e-6f) {
-            ranged->beginChangeGesture();
-            ranged->setValueNotifyingHost(target);
-            ranged->endChangeGesture();
-        }
+        setParameter(*ranged, target);
     }
+    markUndo();
     apvts.state.setProperty("preset", preset.name, nullptr);
 }
 

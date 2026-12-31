@@ -4,6 +4,7 @@
 #include "Broadcast.h"
 #include "Dynamics.h"
 #include "Leveler.h"
+#include "Matched.h"
 
 namespace reka::dsp {
 
@@ -155,8 +156,9 @@ private:
         enhancing_ = true;
         const float bass = bass_.next(p.bass), punch = punch_.next(p.punch), clarity = clarity_.next(p.clarity);
         if (update) {
-            sub_.set(Coefs::make(FilterType::LowShelf, rate_, 85.0, 0.8, 9.0 * static_cast<double>(bass)));
-            air_.set(Coefs::make(FilterType::HighShelf, rate_, 7500.0, 0.707, 5.0 * static_cast<double>(clarity)));
+            // Une cloche et non un plateau : Discord coupe sous 60 Hz, y pousser gâcherait du volume.
+            sub_.set(matched(FilterType::Bell, rate_, 72.0, 0.75, 9.0 * static_cast<double>(bass)));
+            air_.set(matched(FilterType::HighShelf, rate_, 6000.0, 0.6, 8.0 * static_cast<double>(clarity)));
         }
         float l = left, r = right;
         density_.process(l, r, densityAmount_.next(p.density), p.trimDb);
@@ -164,8 +166,8 @@ private:
         const float mid = 0.5f * (l + r), side = monoBass_.process(0, 0.5f * (l - r));
         l = mid + side;
         r = mid - side;
-        bassHarmonics_.process(l, r, 0.9f * punch);
-        highHarmonics_.process(l, r, 0.45f * clarity);
+        bassHarmonics_.process(l, r, 1.2f * punch);
+        highHarmonics_.process(l, r, 0.7f * clarity);
         l = air_.process(0, sub_.process(0, l));
         r = air_.process(1, sub_.process(1, r));
         left += mix * (l - left);

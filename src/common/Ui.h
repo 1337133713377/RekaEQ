@@ -189,6 +189,7 @@ private:
     std::unique_ptr<Header> header_;
     juce::TooltipWindow tooltips_{this, 600};
     int width_, height_;
+    bool wasPressed_ = false;
 };
 
 } // namespace reka::ui

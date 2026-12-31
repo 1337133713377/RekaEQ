@@ -17,10 +17,11 @@ struct BroadcastTuning {
     std::array<double, 3> splits;                 // Hz
     std::array<float, broadcastBands> balanceDb;  // place de chaque bande par rapport au niveau d'ensemble
     std::array<float, broadcastBands> attackMs, releaseMs;
+    float maxBoostDb; // au-delà, les consonnes s'aplatissent : mesuré sur de vraies voix
 };
 
-inline constexpr BroadcastTuning voiceTuning{{170.0, 900.0, 3800.0}, {-7, -4, -9, -16}, {6, 4, 3, 2}, {60, 30, 22, 18}};
-inline constexpr BroadcastTuning musicTuning{{110.0, 700.0, 5000.0}, {-4, -6, -9, -15}, {30, 18, 10, 5}, {320, 240, 160, 110}};
+inline constexpr BroadcastTuning voiceTuning{{170.0, 900.0, 3800.0}, {-7, -4.5f, -6.5f, -12.5f}, {12, 8, 6, 4}, {60, 30, 22, 18}, 4.0f};
+inline constexpr BroadcastTuning musicTuning{{110.0, 700.0, 5000.0}, {-5, -7, -8.5f, -12.5f}, {30, 18, 10, 5}, {320, 240, 160, 110}, 6.0f};
 
 // Compresseur à quatre bandes, vers le haut et vers le bas. Tout est mesuré par rapport au niveau d'ensemble :
 // le réglage reste juste, que la source soit forte ou faible.
@@ -73,10 +74,10 @@ public:
             const float program = 10.0f * std::log10(program_ + 1.0e-12f);
             for (size_t b = 0; b < broadcastBands; ++b) {
                 const float relative = 10.0f * std::log10(power_[b].value() + 1.0e-12f) - program;
-                const float wanted = (tuning_.balanceDb[b] - relative) * 0.85f * amount;
+                const float wanted = (tuning_.balanceDb[b] - relative) * 0.7f * amount;
                 // Une bande presque vide n'est pas remontée : ce serait du bruit.
                 const float trust = std::clamp((relative + 42.0f) / 14.0f, 0.0f, 1.0f);
-                gainDb_[b] = std::clamp(wanted, -14.0f, 9.0f * trust);
+                gainDb_[b] = std::clamp(wanted, -14.0f, tuning_.maxBoostDb * trust);
                 target_[b] = toGain(gainDb_[b] + trimDb[b]);
             }
         }

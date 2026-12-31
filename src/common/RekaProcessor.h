@@ -25,10 +25,24 @@ public:
     RekaProcessor(const juce::String& name, Layout layout, std::vector<Preset> presets);
     ~RekaProcessor() override;
 
+    juce::UndoManager undo{30000, 30}; // avant apvts, qui s'en sert
     juce::AudioProcessorValueTreeState apvts;
 
     const std::vector<Preset>& presets() const { return presets_; }
     void applyPreset(int index);
+    // Fin d'un geste : ce qui suit s'annulera à part. JUCE note les valeurs avec du retard, copyState l'oblige à le faire.
+    void markUndo() {
+        apvts.copyState();
+        undo.beginNewTransaction();
+    }
+
+    // Réglages enregistrés par l'utilisateur : un fichier par nom, dans le dossier REKA de l'ordinateur.
+    juce::StringArray userPresets() const;
+    bool saveUserPreset(const juce::String& name);
+    bool loadUserPreset(const juce::String& name);
+    void deleteUserPreset(const juce::String& name);
+    static void setPresetRoot(const juce::File&); // pour les tests
+
     juce::String presetName() const { return apvts.state.getProperty("preset", "").toString(); }
 
     // Deux versions des réglages, pour comparer d'un clic.
@@ -71,6 +85,9 @@ protected:
 
 private:
     void timerCallback() override;
+    static bool isWiring(const juce::String& id); // branchement, pas son : jamais dans un réglage
+    juce::File presetFile(const juce::String& name) const;
+    void setParameter(juce::RangedAudioParameter&, float normalised);
 
     juce::String name_;
     juce::ValueTree other_;

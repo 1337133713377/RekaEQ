@@ -110,6 +110,26 @@ static void common(const char* name) {
         }
         CHECK(std::isfinite(run(p, 0.2, 0.2f)));
     }
+    // Réglages de l'utilisateur, avec un nom difficile.
+    const String mine = String::fromUTF8("Ma voix / été : n°1");
+    set(p, "output", -5);
+    CHECK(p.saveUserPreset(mine));
+    CHECK(p.userPresets().size() == 1);
+    set(p, "output", 3);
+    CHECK(p.loadUserPreset(p.userPresets()[0]));
+    CHECK(std::abs(p.value("output") + 5) < 0.05f);
+    CHECK(!p.saveUserPreset("  "));
+    CHECK(!p.loadUserPreset("absent"));
+
+    // Annuler, rétablir.
+    p.markUndo();
+    set(p, "output", 6);
+    p.markUndo();
+    CHECK(p.undo.undo());
+    CHECK(std::abs(p.value("output") + 5) < 0.05f);
+    CHECK(p.undo.redo());
+    CHECK(std::abs(p.value("output") - 6) < 0.05f);
+
     // A/B : B part de A, puis chacun garde ses réglages.
     const float atA = p.value("output");
     p.swapAB();
@@ -213,6 +233,45 @@ static void deckPlaysFiles(const File& folder) {
     CHECK(xml != nullptr && xml->toString().contains("Morceau A"));
 }
 
+static void calibrationListens() {
+    std::printf("Regler sur ma voix\n");
+    reka::VoiceProcessor voice;
+    voice.setRateAndBufferSizeDetails(rate, block);
+    voice.prepareToPlay(rate, block);
+    // Micro branché à droite seulement : 130 Hz riche en harmoniques, coupé de pauses, sur un léger souffle.
+    voice.startCalibration();
+    Random random(3);
+    MidiBuffer midi;
+    AudioBuffer<float> buffer(2, block);
+    int64 t = 0;
+    while (voice.calibrationProgress() < 1.0f && t < 48000 * 20) {
+        for (int i = 0; i < block; ++i, ++t) {
+            const double s = static_cast<double>(t) / rate, on = std::fmod(s, 1.5) < 1.0 ? 1.0 : 0.0;
+            double x = 0;
+            for (int h = 1; h < 40; ++h) x += std::sin(MathConstants<double>::twoPi * 130.0 * h * s) / (h * std::sqrt(h));
+            buffer.setSample(0, i, 0.0f);
+            buffer.setSample(1, i, static_cast<float>(0.03 * on * x) + 0.0003f * (random.nextFloat() * 2 - 1));
+        }
+        voice.processBlock(buffer, midi);
+    }
+    const auto c = voice.finishCalibration();
+    std::printf("  voix %.1f, bruit %.1f, hauteur %.0f Hz, porte %.0f, gain %.1f\n", static_cast<double>(c.speechDb), static_cast<double>(c.noiseDb), static_cast<double>(c.pitchHz), static_cast<double>(c.gateDb), static_cast<double>(c.inputGainDb));
+    CHECK(c.problem == reka::dsp::Calibration::Problem::None);
+    CHECK(c.input == 2);
+    CHECK(voice.value("mode") > 1.5f && voice.value("mode") < 2.5f);
+    CHECK(std::abs(c.pitchHz - 130.0f) < 4.0f);
+    CHECK(c.gateDb < c.speechDb + c.inputGainDb - 15.0f && c.gateDb > c.noiseDb + c.inputGainDb + 5.0f);
+    CHECK(!voice.isCalibrating());
+
+    // Silence : rien n'est changé.
+    const float gate = voice.value("gate");
+    voice.startCalibration();
+    buffer.clear();
+    while (voice.calibrationProgress() < 1.0f) voice.processBlock(buffer, midi);
+    CHECK(voice.finishCalibration().problem != reka::dsp::Calibration::Problem::None);
+    CHECK(voice.value("gate") == gate);
+}
+
 template <typename P>
 static void capture(const File& folder, const char* name, const std::function<void(P&)>& setup, const std::function<void(P&, int)>& step) {
     P p;
@@ -238,12 +297,17 @@ int main(int argc, char** argv) {
     const File folder = File::getCurrentWorkingDirectory().getChildFile(argc > 1 ? argv[1] : "captures");
     folder.createDirectory();
 
+    const auto presets = folder.getChildFile("reglages-test");
+    presets.deleteRecursively();
+    reka::RekaProcessor::setPresetRoot(presets);
     common<reka::VoiceProcessor>("REKA Voice");
     common<reka::EqProcessor>("REKA EQ");
     common<reka::MusicProcessor>("REKA Music");
     common<reka::DeckProcessor>("REKA Deck");
     duckingAcrossPlugins();
     deckPlaysFiles(folder);
+    calibrationListens();
+    presets.deleteRecursively();
 
     if (argc > 2) {
         std::printf(failures == 0 ? "Tout passe.\n" : "%d echec(s).\n", failures);
