@@ -7,8 +7,22 @@
 #include <juce_events/juce_events.h>
 
 #include <cstdio>
+#include <cstdlib>
+#include <new>
+#include <thread>
 
 using namespace juce;
+
+// Toute réservation de mémoire faite pendant processBlock est comptée : elle peut faire craquer le son.
+static thread_local bool inAudio = false;
+static std::atomic<int> audioAllocations{0};
+void* operator new(std::size_t size) {
+    if (inAudio) ++audioAllocations;
+    if (void* memory = std::malloc(size)) return memory;
+    throw std::bad_alloc();
+}
+void operator delete(void* memory) noexcept { std::free(memory); }
+void operator delete(void* memory, std::size_t) noexcept { std::free(memory); }
 
 static int failures = 0;
 #define CHECK(condition)                                                        \
@@ -325,6 +339,51 @@ static void deckBlendsTracks(const File& folder) {
     CHECK(run(copy, 0.3, 0.0f) > -24.0f);
 }
 
+// Un vrai thread audio joue pendant que l'interface change tout, comme chez l'hôte.
+template <typename P>
+static void stress(const char* name, const std::function<void(P&, Random&)>& extra) {
+    std::printf("%s : interface et audio en meme temps\n", name);
+    P p;
+    p.setRateAndBufferSizeDetails(rate, block);
+    p.prepareToPlay(rate, block);
+    std::atomic<bool> stop{false}, healthy{true};
+    std::thread audio([&] {
+        AudioBuffer<float> buffer(2, block);
+        MidiBuffer midi;
+        Random random(5);
+        while (!stop) {
+            for (int i = 0; i < block; ++i) buffer.setSample(0, i, 0.2f * (random.nextFloat() * 2 - 1)), buffer.setSample(1, i, buffer.getSample(0, i));
+            inAudio = true;
+            p.processBlock(buffer, midi);
+            inAudio = false;
+            for (int i = 0; i < block; ++i)
+                if (!std::isfinite(buffer.getSample(0, i)) || std::abs(buffer.getSample(0, i)) > 16.0f) healthy = false;
+            Thread::sleep(1);
+        }
+    });
+    Random random(9);
+    std::unique_ptr<AudioProcessorEditor> editor;
+    MemoryBlock state;
+    for (int i = 0; i < 160; ++i) {
+        auto* parameter = p.getParameters()[random.nextInt(p.getParameters().size())];
+        parameter->setValueNotifyingHost(random.nextFloat());
+        if (i % 9 == 0) p.applyPreset(random.nextInt(static_cast<int>(p.presets().size())));
+        if (i % 13 == 0) p.getStateInformation(state);
+        if (i % 26 == 14) p.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
+        if (i % 17 == 0) p.swapAB();
+        if (i % 40 == 5) editor.reset(p.createEditor());
+        if (i % 40 == 35) editor.reset();
+        extra(p, random);
+        pump(4);
+    }
+    editor.reset();
+    stop = true;
+    audio.join();
+    CHECK(healthy.load());
+    std::printf("  %d reservation(s) de memoire sur le thread audio\n", audioAllocations.load());
+    CHECK(audioAllocations.exchange(0) == 0);
+}
+
 template <typename P>
 static void capture(const File& folder, const char* name, const std::function<void(P&)>& setup, const std::function<void(P&, int)>& step) {
     P p;
@@ -361,6 +420,26 @@ int main(int argc, char** argv) {
     deckPlaysFiles(folder);
     deckBlendsTracks(folder);
     calibrationListens();
+    stress<reka::VoiceProcessor>("REKA Voice", [](auto& p, Random& random) {
+        if (random.nextInt(12) == 0) p.startCalibration();
+        if (random.nextInt(12) == 0) p.cancelCalibration();
+    });
+    stress<reka::EqProcessor>("REKA EQ", [](auto&, Random&) {});
+    stress<reka::MusicProcessor>("REKA Music", [](auto&, Random&) {});
+    const StringArray songs{tone(folder, "Un.wav", 44100, 1.5, 0.3f).getFullPathName(), tone(folder, "Deux.wav", 48000, 1.2, 0.1f).getFullPathName()};
+    stress<reka::DeckProcessor>("REKA Deck", [&](auto& p, Random& random) {
+        switch (random.nextInt(9)) {
+        case 0: p.player.add(songs); break;
+        case 1: p.player.setPlaying(true); break;
+        case 2: p.player.next(random.nextBool() ? 1 : -1); break;
+        case 3: p.player.seek(random.nextDouble()); break;
+        case 4: p.player.remove(0); break;
+        case 5: p.jingles.load(random.nextInt(6), File(songs[random.nextInt(2)])); break;
+        case 6: p.jingles.trigger(random.nextInt(6)); break;
+        case 7: p.jingles.clear(random.nextInt(6)); break;
+        default: break;
+        }
+    });
     presets.deleteRecursively();
 
     if (argc > 2) {

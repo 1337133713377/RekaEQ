@@ -32,6 +32,7 @@ private:
     dsp::VoiceParams params() const;
 
     static constexpr double calibrationSeconds = 10.0;
+    juce::SpinLock takeLock_; // l'audio n'attend jamais : il saute un bloc si l'interface prépare le tampon
     std::array<std::vector<float>, 2> take_;
     std::atomic<size_t> recorded_{0};
     std::atomic<bool> recording_{false};

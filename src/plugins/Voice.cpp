@@ -100,17 +100,23 @@ dsp::VoiceParams VoiceProcessor::params() const {
 
 void VoiceProcessor::startCalibration() {
     recording_ = false;
-    recorded_ = 0;
     const auto samples = static_cast<size_t>(std::max(8000.0, getSampleRate()) * calibrationSeconds);
-    const ScopedLock lock(getCallbackLock()); // un instant : le thread audio ne doit pas voir le tampon changer
-    for (auto& channel : take_) channel.assign(samples, 0.0f);
+    std::array<std::vector<float>, 2> fresh{std::vector<float>(samples, 0.0f), std::vector<float>(samples, 0.0f)};
+    const SpinLock::ScopedLockType lock(takeLock_);
+    std::swap(take_, fresh);
+    recorded_ = 0;
     recording_ = true;
 }
 
 dsp::Calibration VoiceProcessor::finishCalibration() {
-    recording_ = false;
-    const auto c = dsp::calibrate(take_[0], take_[1], getSampleRate());
-    recorded_ = 0;
+    std::array<std::vector<float>, 2> heard;
+    {
+        const SpinLock::ScopedLockType lock(takeLock_);
+        recording_ = false;
+        std::swap(take_, heard);
+        recorded_ = 0;
+    }
+    const auto c = dsp::calibrate(heard[0], heard[1], getSampleRate());
     if (c.problem != dsp::Calibration::Problem::None) return c;
     markUndo();
     const auto apply = [this](const char* id, float v) {
@@ -136,7 +142,7 @@ dsp::Calibration VoiceProcessor::finishCalibration() {
 }
 
 void VoiceProcessor::processDsp(float* left, float* right, int count) {
-    if (recording_.load(std::memory_order_acquire)) { // le son brut, avant tout traitement
+    if (const SpinLock::ScopedTryLockType lock(takeLock_); lock.isLocked() && recording_.load()) { // le son brut, avant tout traitement
         const size_t at = recorded_.load(std::memory_order_relaxed), n = std::min(static_cast<size_t>(count), take_[0].size() - at);
         std::copy_n(left, n, take_[0].begin() + static_cast<std::ptrdiff_t>(at));
         std::copy_n(right, n, take_[1].begin() + static_cast<std::ptrdiff_t>(at));
