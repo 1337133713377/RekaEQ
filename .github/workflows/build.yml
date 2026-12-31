@@ -1,0 +1,112 @@
+# Compile et teste sous Windows et Linux. Un tag « v0.1.0 » publie en plus une release avec l'installateur.
+name: Compilation et tests
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+    paths:
+      - "src/**"
+      - "assets/**"
+      - "third_party/**"
+      - "packaging/**"
+      - "tests/**"
+      - "CMakeLists.txt"
+      - ".github/workflows/build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PLUGINVAL: https://github.com/Tracktion/pluginval/releases/latest/download
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dépendances
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build pkg-config xvfb libasound2-dev \
+            libfreetype-dev libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev \
+            libxext-dev libxinerama-dev libxrandr-dev libxrender-dev libxi-dev
+      - run: cmake -S . -B build -G Ninja -DREKA_WARNINGS_AS_ERRORS=ON
+      - run: cmake --build build
+      - run: xvfb-run -a ctest --test-dir build --output-on-failure
+      - name: pluginval
+        run: |
+          curl -sSfL -o pluginval.zip "$PLUGINVAL/pluginval_Linux.zip" && unzip -q pluginval.zip
+          for plugin in build/bundle/*.vst3; do
+            xvfb-run -a ./pluginval --strictness-level 10 --validate-in-process --validate "$PWD/$plugin"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reka-plugins-linux
+          path: build/bundle
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build -A x64 -DREKA_WARNINGS_AS_ERRORS=ON
+      - run: cmake --build build --config Release --parallel
+      - run: ctest --test-dir build -C Release --output-on-failure
+      - name: Les plugins se chargent sans les composants Visual C++
+        run: |
+          $modules = Get-ChildItem build/bundle -Recurse -File -Filter *.vst3
+          if ($modules.Count -ne 4) { throw "$($modules.Count) plugins au lieu de 4" }
+          if ($modules | Select-String -Pattern 'VCRUNTIME140', 'MSVCP140' -SimpleMatch -Quiet) { throw 'dépend de Visual C++' }
+      - name: Installateur
+        run: |
+          choco install innosetup --no-progress -y
+          $version = (Select-String -Path CMakeLists.txt -Pattern 'project\(RekaPlugins VERSION ([\d.]+)').Matches[0].Groups[1].Value
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DVersion=$version" "/DBundle=$PWD\build\bundle" "/O$PWD\sortie" packaging\reka-plugins.iss
+          if ($LASTEXITCODE -ne 0) { throw 'installateur' }
+      - name: L'installateur installe, et les plugins installés sont valides
+        run: |
+          Start-Process sortie\REKA-Plugins-Installation.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
+          curl.exe -sSfL -o pluginval.zip "$env:PLUGINVAL/pluginval_Windows.zip"
+          Expand-Archive pluginval.zip .
+          foreach ($name in 'REKA Voice', 'REKA EQ', 'REKA Music', 'REKA Deck') {
+            $plugin = "$env:CommonProgramFiles\VST3\$name.vst3"
+            if (-not (Test-Path $plugin)) { throw "$name absent" }
+            $run = Start-Process .\pluginval.exe -ArgumentList '--strictness-level', '10', '--validate-in-process', '--validate', "`"$plugin`"" -Wait -PassThru -NoNewWindow
+            if ($run.ExitCode -ne 0) { throw "$name : pluginval $($run.ExitCode)" }
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: captures-windows
+          path: build/captures
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reka-plugins-windows
+          path: sortie/REKA-Plugins-Installation.exe
+
+  publication:
+    needs: [linux, windows]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: reka-plugins-windows, path: windows }
+      - uses: actions/download-artifact@v4
+        with: { name: reka-plugins-linux, path: linux }
+      - run: |
+          (cd linux && zip -qr ../REKA-Plugins-linux.zip .)
+          gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --title "REKA Plugins $GITHUB_REF_NAME" --generate-notes \
+            windows/REKA-Plugins-Installation.exe REKA-Plugins-linux.zip

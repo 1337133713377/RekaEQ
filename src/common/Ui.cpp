@@ -1,0 +1,440 @@
+#include "Ui.h"
+
+#include <BinaryData.h>
+
+namespace reka::ui {
+
+using namespace juce;
+
+static Typeface::Ptr typeface(bool bold) {
+    static const Typeface::Ptr medium = Typeface::createSystemTypefaceFor(BinaryData::InterMedium_ttf, BinaryData::InterMedium_ttfSize);
+    static const Typeface::Ptr semiBold = Typeface::createSystemTypefaceFor(BinaryData::InterSemiBold_ttf, BinaryData::InterSemiBold_ttfSize);
+    return bold ? semiBold : medium;
+}
+
+Font font(float height, bool bold) { return Font(FontOptions(typeface(bold)).withHeight(height)); }
+
+static void drawBox(Graphics& g, Rectangle<float> area, Colour fill, Colour line, float corner) {
+    g.setColour(fill);
+    g.fillRoundedRectangle(area, corner);
+    g.setColour(line);
+    g.drawRoundedRectangle(area.reduced(0.5f), corner, 1.0f);
+}
+
+// --- Look -------------------------------------------------------------------------------------------------------
+
+Look::Look(Colour a) : accent(a) {
+    setColour(Slider::textBoxTextColourId, colour::text);
+    setColour(Slider::textBoxOutlineColourId, Colours::transparentBlack);
+    setColour(Slider::textBoxBackgroundColourId, Colours::transparentBlack);
+    setColour(Slider::textBoxHighlightColourId, accent.withAlpha(0.5f));
+    setColour(Label::textWhenEditingColourId, colour::text);
+    setColour(Label::outlineWhenEditingColourId, accent);
+    setColour(TextEditor::backgroundColourId, colour::deep);
+    setColour(TextEditor::textColourId, colour::text);
+    setColour(TextEditor::highlightColourId, accent.withAlpha(0.5f));
+    setColour(ComboBox::textColourId, colour::text);
+    setColour(TextButton::textColourOffId, colour::text);
+    setColour(TextButton::textColourOnId, colour::text);
+    setColour(PopupMenu::backgroundColourId, colour::panel);
+    setColour(PopupMenu::textColourId, colour::text);
+    setColour(PopupMenu::highlightedBackgroundColourId, accent);
+    setColour(PopupMenu::highlightedTextColourId, colour::text);
+    setColour(TooltipWindow::backgroundColourId, colour::button);
+    setColour(TooltipWindow::textColourId, colour::text);
+    setColour(TooltipWindow::outlineColourId, colour::border);
+    setColour(ScrollBar::thumbColourId, colour::border);
+}
+
+Typeface::Ptr Look::getTypefaceForFont(const Font& f) { return typeface(f.isBold()); }
+
+void Look::drawRotarySlider(Graphics& g, int x, int y, int w, int h, float position, float start, float end, Slider& slider) {
+    const auto area = Rectangle<int>(x, y, w, h).toFloat();
+    const float size = std::min(area.getWidth(), area.getHeight()) - 6.0f, radius = size * 0.5f, line = size * 0.09f;
+    const auto centre = area.getCentre();
+    const float angle = start + position * (end - start);
+    const bool enabled = slider.isEnabled();
+    const auto tint = enabled ? accent : colour::textMuted;
+
+    Path track;
+    track.addCentredArc(centre.x, centre.y, radius - line, radius - line, 0.0f, start, end, true);
+    g.setColour(tint.withMultipliedSaturation(0.7f).withMultipliedBrightness(0.35f));
+    g.strokePath(track, PathStrokeType(line, PathStrokeType::curved, PathStrokeType::rounded));
+
+    // L'arc part de zéro quand le réglage va du négatif au positif.
+    float origin = start;
+    if (slider.getMinimum() < 0.0 && slider.getMaximum() > 0.0) origin = start + static_cast<float>(slider.valueToProportionOfLength(0.0)) * (end - start);
+    if (std::abs(angle - origin) > 0.01f) {
+        Path arc;
+        arc.addCentredArc(centre.x, centre.y, radius - line, radius - line, 0.0f, std::min(origin, angle), std::max(origin, angle), true);
+        g.setColour(tint);
+        g.strokePath(arc, PathStrokeType(line, PathStrokeType::curved, PathStrokeType::rounded));
+    }
+
+    const float cap = radius - line * 2.6f;
+    const auto disc = Rectangle<float>(cap * 2, cap * 2).withCentre(centre);
+    g.setGradientFill(ColourGradient(Colour(0xff3a4152), centre.x, disc.getY(), Colour(0xff1b1f29), centre.x, disc.getBottom(), false));
+    g.fillEllipse(disc);
+    g.setColour(colour::border);
+    g.drawEllipse(disc, 1.0f);
+
+    Path pointer;
+    pointer.addRoundedRectangle(-1.5f, -cap * 0.86f, 3.0f, cap * 0.5f, 1.5f);
+    g.setColour(enabled ? colour::text : colour::textDim);
+    g.fillPath(pointer, AffineTransform::rotation(angle).translated(centre));
+}
+
+void Look::drawLinearSlider(Graphics& g, int x, int y, int w, int h, float position, float, float, Slider::SliderStyle, Slider&) {
+    const float middle = static_cast<float>(y) + static_cast<float>(h) * 0.5f, left = static_cast<float>(x);
+    g.setColour(colour::button);
+    g.fillRoundedRectangle(left, middle - 3.0f, static_cast<float>(w), 6.0f, 3.0f);
+    g.setColour(accent);
+    g.fillRoundedRectangle(left, middle - 3.0f, std::max(0.0f, position - left), 6.0f, 3.0f);
+    g.setColour(colour::text);
+    g.fillEllipse(Rectangle<float>(14.0f, 14.0f).withCentre({position, middle}));
+}
+
+Label* Look::createSliderTextBox(Slider& slider) {
+    auto* label = LookAndFeel_V4::createSliderTextBox(slider);
+    label->setFont(font(14.0f));
+    return label;
+}
+
+Slider::SliderLayout Look::getSliderLayout(Slider& slider) {
+    auto layout = LookAndFeel_V4::getSliderLayout(slider);
+    if (slider.isRotary()) {
+        auto area = slider.getLocalBounds();
+        layout.textBoxBounds = area.removeFromBottom(18);
+        layout.sliderBounds = area;
+    }
+    return layout;
+}
+
+void Look::drawToggleButton(Graphics& g, ToggleButton& button, bool over, bool) {
+    const auto area = Rectangle<float>(30.0f, 16.0f).withCentre(button.getLocalBounds().toFloat().getCentre());
+    const bool on = button.getToggleState();
+    g.setColour(on ? accent : (over ? colour::buttonHover : colour::button));
+    g.fillRoundedRectangle(area, 8.0f);
+    if (!on) {
+        g.setColour(colour::border);
+        g.drawRoundedRectangle(area.reduced(0.5f), 8.0f, 1.0f);
+    }
+    g.setColour(on ? colour::text : colour::textMuted);
+    g.fillEllipse(Rectangle<float>(10.0f, 10.0f).withCentre({on ? area.getRight() - 8.0f : area.getX() + 8.0f, area.getCentreY()}));
+}
+
+void Look::drawButtonBackground(Graphics& g, Button& button, const Colour&, bool over, bool down) {
+    const auto area = button.getLocalBounds().toFloat();
+    const bool on = button.getToggleState();
+    drawBox(g, area, on ? accent.withMultipliedBrightness(down ? 0.85f : 1.0f) : (over || down ? colour::buttonHover : colour::button),
+            on ? accent : colour::border, 8.0f);
+}
+
+void Look::drawComboBox(Graphics& g, int w, int h, bool, int, int, int, int, ComboBox& box) {
+    drawBox(g, Rectangle<int>(w, h).toFloat(), box.isMouseOver(true) ? colour::buttonHover : colour::button, colour::border, 8.0f);
+    const float x = static_cast<float>(w) - 15.0f, y = static_cast<float>(h) * 0.5f;
+    Path arrow;
+    arrow.startNewSubPath(x - 4.0f, y - 2.0f);
+    arrow.lineTo(x, y + 2.0f);
+    arrow.lineTo(x + 4.0f, y - 2.0f);
+    g.setColour(colour::textDim);
+    g.strokePath(arrow, PathStrokeType(1.6f, PathStrokeType::curved, PathStrokeType::rounded));
+}
+
+void Look::positionComboBoxText(ComboBox& box, Label& label) {
+    label.setBounds(6, 1, box.getWidth() - 28, box.getHeight() - 2);
+    label.setFont(getComboBoxFont(box));
+}
+
+void Look::drawPopupMenuBackground(Graphics& g, int w, int h) {
+    g.fillAll(colour::panel);
+    g.setColour(colour::border);
+    g.drawRect(0, 0, w, h);
+}
+
+// --- Éléments ---------------------------------------------------------------------------------------------------
+
+Knob::Knob(RekaProcessor& p, const String& id, const char* label) : slider(Slider::RotaryHorizontalVerticalDrag, Slider::TextBoxBelow), label_(utf8(label)) {
+    auto* parameter = p.apvts.getParameter(id);
+    jassert(parameter != nullptr);
+    addAndMakeVisible(slider);
+    slider.setTextBoxStyle(Slider::TextBoxBelow, false, 84, 18);
+    slider.setMouseDragSensitivity(180);
+    attachment_ = std::make_unique<AudioProcessorValueTreeState::SliderAttachment>(p.apvts, id, slider);
+    slider.setTextValueSuffix(" " + parameter->getLabel());
+    slider.setDoubleClickReturnValue(true, static_cast<double>(parameter->convertFrom0to1(parameter->getDefaultValue())));
+    slider.setTitle(parameter->getName(100));
+    slider.updateText();
+}
+
+void Knob::resized() { slider.setBounds(getLocalBounds().withTrimmedBottom(18)); }
+
+void Knob::paint(Graphics& g) {
+    g.setColour(colour::textDim);
+    g.setFont(font(13.0f));
+    g.drawFittedText(label_, getLocalBounds().removeFromBottom(18), Justification::centred, 1, 0.8f);
+}
+
+Choice::Choice(RekaProcessor& p, const String& id) {
+    if (auto* choice = dynamic_cast<AudioParameterChoice*>(p.apvts.getParameter(id))) {
+        addItemList(choice->choices, 1);
+        setTitle(choice->getName(100));
+    }
+    attachment_ = std::make_unique<AudioProcessorValueTreeState::ComboBoxAttachment>(p.apvts, id, *this);
+}
+
+Toggle::Toggle(RekaProcessor& p, const String& id) {
+    setTitle(p.apvts.getParameter(id)->getName(100));
+    attachment_ = std::make_unique<AudioProcessorValueTreeState::ButtonAttachment>(p.apvts, id, *this);
+}
+
+void Panel::setToggle(RekaProcessor& p, const String& id) {
+    toggle_ = std::make_unique<Toggle>(p, id);
+    toggle_->onStateChange = [this] {
+        for (auto& knob : knobs_) knob->setAlpha(toggle_->getToggleState() ? 1.0f : 0.4f);
+    };
+    addAndMakeVisible(*toggle_);
+}
+
+void Panel::addKnob(RekaProcessor& p, const String& id, const char* label) {
+    knobs_.push_back(std::make_unique<Knob>(p, id, label));
+    if (toggle_ != nullptr) knobs_.back()->setAlpha(toggle_->getToggleState() ? 1.0f : 0.4f);
+    addAndMakeVisible(*knobs_.back());
+}
+
+void Panel::setFooter(std::unique_ptr<Component> footer) {
+    footer_ = std::move(footer);
+    addAndMakeVisible(*footer_);
+}
+
+void Panel::setSide(std::unique_ptr<Component> side, int width) {
+    side_ = std::move(side);
+    sideWidth_ = width;
+    addAndMakeVisible(*side_);
+}
+
+void Panel::setNote(const String& note) {
+    if (note != note_) {
+        note_ = note;
+        repaint(0, 0, getWidth(), 34);
+    }
+}
+
+void Panel::paint(Graphics& g) {
+    drawBox(g, getLocalBounds().toFloat(), colour::panel, colour::border, 12.0f);
+    auto title = getLocalBounds().reduced(14, 0).removeFromTop(36);
+    title.removeFromRight(side_ != nullptr ? sideWidth_ : 0);
+    if (toggle_ != nullptr) title.removeFromRight(36);
+    g.setColour(colour::text);
+    g.setFont(font(15.0f, true));
+    g.drawText(title_, title, Justification::centredLeft);
+    g.setColour(colour::textMuted);
+    g.setFont(font(12.0f));
+    g.drawText(note_, title, Justification::centredRight);
+}
+
+void Panel::resized() {
+    auto area = getLocalBounds().reduced(10, 0).withTrimmedBottom(10);
+    if (side_ != nullptr) side_->setBounds(area.removeFromRight(sideWidth_).withTrimmedTop(12));
+    auto title = area.removeFromTop(36);
+    if (toggle_ != nullptr) toggle_->setBounds(title.removeFromRight(36));
+    // Réservé même vide dans les grandes sections : les boutons restent alignés d'une section à l'autre.
+    const auto footer = area.removeFromBottom(footer_ != nullptr || getHeight() > 170 ? 26 : 0).reduced(4, 0);
+    if (footer_ != nullptr) footer_->setBounds(footer);
+    if (knobs_.empty()) return;
+    const int width = area.getWidth() / static_cast<int>(knobs_.size());
+    for (auto& knob : knobs_) knob->setBounds(area.removeFromLeft(width).withSizeKeepingCentre(std::min(width, 96), std::min(area.getHeight(), 116)));
+}
+
+void LevelMeter::push(float left, float right) {
+    const float peaks[2] = {left, right};
+    for (size_t ch = 0; ch < 2; ++ch) {
+        const float db = dsp::toDb(peaks[ch]);
+        level_[ch] = std::max(db, level_[ch] - 1.3f);
+        if (db >= hold_[ch]) {
+            hold_[ch] = db;
+            holdTicks_[ch] = 30;
+        } else if (--holdTicks_[ch] < 0) {
+            hold_[ch] = std::max(-80.0f, hold_[ch] - 0.8f);
+        }
+    }
+    repaint();
+}
+
+void LevelMeter::paint(Graphics& g) {
+    constexpr float bottom = -60.0f;
+    const auto* look = dynamic_cast<Look*>(&getLookAndFeel());
+    const auto accent = look != nullptr ? look->accent : colour::blue;
+    const auto area = getLocalBounds().toFloat();
+    const float width = std::min(9.0f, (area.getWidth() - 3.0f) * 0.5f);
+    const int segments = static_cast<int>(area.getHeight() / 4.0f);
+    for (int ch = 0; ch < 2; ++ch) {
+        const float x = area.getCentreX() + (ch == 0 ? -width - 1.5f : 1.5f);
+        const auto index = static_cast<size_t>(ch);
+        for (int s = 0; s < segments; ++s) {
+            const float db = bottom * (1.0f - static_cast<float>(s + 1) / static_cast<float>(segments));
+            const auto tint = db > -2.0f ? colour::red : db > -12.0f ? colour::yellow : accent;
+            const bool lit = level_[index] >= db, held = std::abs(hold_[index] - db) < -bottom * 0.5f / static_cast<float>(segments) && hold_[index] > bottom;
+            g.setColour(held ? colour::text : lit ? tint : tint.withAlpha(0.13f));
+            g.fillRect(x, area.getBottom() - 4.0f * static_cast<float>(s + 1), width, 3.0f);
+        }
+    }
+}
+
+void ReductionBar::push(float db) {
+    shown_ = std::max(db, shown_ * 0.85f);
+    repaint();
+}
+
+void ReductionBar::paint(Graphics& g) {
+    auto area = getLocalBounds().toFloat();
+    auto text = area.removeFromRight(52.0f);
+    const auto bar = area.withSizeKeepingCentre(area.getWidth(), 6.0f);
+    g.setColour(colour::button);
+    g.fillRoundedRectangle(bar, 3.0f);
+    const float part = jlimit(0.0f, 1.0f, shown_ / range_);
+    if (part > 0.01f) {
+        g.setColour(colour::amber);
+        g.fillRoundedRectangle(bar.withLeft(bar.getRight() - bar.getWidth() * part), 3.0f);
+    }
+    g.setColour(colour::textDim);
+    g.setFont(font(12.0f));
+    g.drawText(shown_ < 0.05f ? String("0 dB") : "-" + String(std::min(shown_, range_), 1) + " dB", text, Justification::centredRight);
+}
+
+LinkBox::LinkBox(RekaProcessor& p) : choice_(p, "link") { addAndMakeVisible(choice_); }
+
+void LinkBox::setAlive(bool alive) {
+    if (alive != alive_) {
+        alive_ = alive;
+        repaint();
+    }
+}
+
+void LinkBox::paint(Graphics& g) {
+    const auto dot = Rectangle<float>(8.0f, 8.0f).withCentre({8.0f, static_cast<float>(getHeight()) * 0.5f});
+    g.setColour(alive_ ? colour::green : colour::textMuted);
+    g.fillEllipse(dot);
+    if (alive_) {
+        g.setColour(colour::green.withAlpha(0.25f));
+        g.fillEllipse(dot.expanded(3.0f));
+    }
+}
+
+void LinkBox::resized() { choice_.setBounds(getLocalBounds().withTrimmedLeft(20)); }
+
+// --- Fenêtre ----------------------------------------------------------------------------------------------------
+
+struct RekaEditor::Header : public Component {
+    Header(RekaProcessor& p, const char* title, const char* subtitle) : title_(utf8(title)), subtitle_(utf8(subtitle)), power(p, "bypass") {
+        logo_ = ImageCache::getFromMemory(BinaryData::reka_mark_png, BinaryData::reka_mark_pngSize);
+        presets.setTextWhenNothingSelected(utf8("Réglages prêts…"));
+        for (size_t i = 0; i < p.presets().size(); ++i) presets.addItem(p.presets()[i].name, static_cast<int>(i) + 1);
+        presets.onChange = [this, &p] {
+            if (presets.getSelectedId() > 0) p.applyPreset(presets.getSelectedId() - 1);
+        };
+        addAndMakeVisible(presets);
+        addAndMakeVisible(power);
+    }
+    void paint(Graphics& g) override {
+        auto area = getLocalBounds().reduced(16, 10);
+        g.setImageResamplingQuality(Graphics::highResamplingQuality);
+        g.drawImageWithin(logo_, area.getX(), area.getY(), 76, area.getHeight(), RectanglePlacement::centred);
+        area.removeFromLeft(90);
+        const auto name = font(21.0f, true);
+        g.setFont(name);
+        g.setColour(colour::text);
+        g.drawText(title_, area, Justification::centredLeft);
+        area.removeFromLeft(GlyphArrangement::getStringWidthInt(name, title_) + 14);
+        g.setFont(font(13.0f));
+        g.setColour(colour::textDim);
+        g.drawText(subtitle_, area.withTrimmedRight(290), Justification::centredLeft);
+    }
+    void resized() override {
+        auto area = getLocalBounds().reduced(16, 15);
+        power.setBounds(area.removeFromRight(30));
+        area.removeFromRight(10);
+        presets.setBounds(area.removeFromRight(230));
+    }
+
+    // Le réglage « bypass » se lit à l'envers : allumé quand le plugin travaille.
+    struct Power : public Button {
+        Power(RekaProcessor& p, const char* id) : Button("power"), attachment(*p.apvts.getParameter(id), [this](float v) {
+            setToggleState(v < 0.5f, dontSendNotification);
+        }) {
+            setTitle(utf8("Marche / arrêt"));
+            setTooltip(utf8("Marche / arrêt : laisse passer le son d'origine"));
+            onClick = [this] { attachment.setValueAsCompleteGesture(getToggleState() ? 1.0f : 0.0f); };
+            attachment.sendInitialUpdate();
+        }
+        void paintButton(Graphics& g, bool over, bool) override {
+            const auto* look = dynamic_cast<Look*>(&getLookAndFeel());
+            const auto accent = look != nullptr ? look->accent : colour::blue;
+            const bool on = getToggleState();
+            drawBox(g, getLocalBounds().toFloat(), on ? accent : (over ? colour::buttonHover : colour::button), on ? accent : colour::border, 8.0f);
+            const auto c = getLocalBounds().toFloat().getCentre();
+            Path icon;
+            icon.addCentredArc(c.x, c.y + 1.0f, 6.5f, 6.5f, 0.0f, 0.6f, MathConstants<float>::twoPi - 0.6f, true);
+            icon.startNewSubPath(c.x, c.y - 7.5f);
+            icon.lineTo(c.x, c.y - 0.5f);
+            g.setColour(on ? colour::text : colour::textDim);
+            g.strokePath(icon, PathStrokeType(2.0f, PathStrokeType::curved, PathStrokeType::rounded));
+        }
+        ParameterAttachment attachment;
+    };
+
+    String title_, subtitle_;
+    Image logo_;
+    ComboBox presets;
+    Power power;
+};
+
+RekaEditor::RekaEditor(RekaProcessor& p, const char* title, const char* subtitle, Colour accent, int width, int height)
+    : AudioProcessorEditor(p), processor_(p), look(accent), width_(width), height_(height) {
+    setLookAndFeel(&look);
+    header_ = std::make_unique<Header>(p, title, subtitle);
+    content.addAndMakeVisible(*header_);
+    header_->setBounds(0, 0, width, headerHeight);
+    content.setSize(width, height);
+    addAndMakeVisible(content);
+}
+
+RekaEditor::~RekaEditor() {
+    stopTimer();
+    setLookAndFeel(nullptr);
+}
+
+void RekaEditor::start() {
+    setResizable(true, true);
+    setResizeLimits(width_ * 6 / 10, height_ * 6 / 10, width_ * 2, height_ * 2);
+    getConstrainer()->setFixedAspectRatio(static_cast<double>(width_) / height_);
+    // La taille choisie est gardée avec les réglages.
+    const int saved = processor_.apvts.state.getProperty("largeur", width_);
+    const int width = jlimit(width_ * 6 / 10, width_ * 2, saved);
+    setSize(width, roundToInt(static_cast<double>(width) * height_ / width_));
+    sendLookAndFeelChange(); // les éléments créés avant d'être placés prennent nos couleurs
+    refresh();
+    showPreset();
+    startTimerHz(30);
+}
+
+void RekaEditor::resized() {
+    content.setTransform(AffineTransform::scale(static_cast<float>(getWidth()) / static_cast<float>(width_)));
+    processor_.apvts.state.setProperty("largeur", getWidth(), nullptr);
+}
+
+void RekaEditor::paint(Graphics& g) { g.fillAll(colour::window); }
+
+void RekaEditor::showPreset() {
+    const auto name = processor_.presetName();
+    if (header_->presets.getText() == name || header_->presets.isPopupActive()) return;
+    for (int i = 0; i < header_->presets.getNumItems(); ++i)
+        if (header_->presets.getItemText(i) == name) header_->presets.setSelectedItemIndex(i, dontSendNotification);
+}
+
+void RekaEditor::timerCallback() {
+    showPreset();
+    refresh();
+}
+
+} // namespace reka::ui

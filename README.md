@@ -1,0 +1,89 @@
+<p align="center"><img src="assets/reka_mark.png" alt="REKA" width="260"></p>
+
+# REKA Plugins
+
+Quatre VST3 pour [REKA](https://github.com/1337133713377/reka) : un micro propre sur Discord, et de la musique dedans qui
+s'efface toute seule quand tu parles.
+
+| Plugin | À poser sur | Ce qu'il fait |
+| --- | --- | --- |
+| **REKA Voice** | ton micro | Anti-bruit, porte, dé-esseur, timbre, compresseur, limiteur |
+| **REKA EQ** | n'importe quelle entrée | Égaliseur à huit bandes avec spectre |
+| **REKA Music** | l'entrée de Spotify, du navigateur… | Égalise le volume des morceaux et les baisse sous ta voix |
+| **REKA Deck** | ton micro, ou une entrée libre | Lit tes fichiers audio directement dans le micro |
+
+![REKA Voice](docs/images/reka-voice.png)
+
+## Installer
+
+Ouvre `REKA-Plugins-Installation.exe` (dans les [releases](https://github.com/1337133713377/RekaEQ/releases)), puis relance REKA : les plugins sont
+dans la liste **« + »** de chaque entrée. Ils marchent avec les moteurs **REAPER** et **REKA (intégré)**, et dans tout logiciel
+qui charge des VST3 64 bits. Equalizer APO ne lit que le VST2 : ils n'y apparaissent pas.
+
+L'installateur n'est pas signé : si Windows prévient, clique sur **Informations complémentaires**, puis **Exécuter quand même**.
+
+## Mettre de la musique dans ton micro
+
+### Avec Spotify, YouTube ou un jeu
+
+1. Sur l'entrée **Microphone** : ajoute **REKA Voice** et choisis « Discord : voix claire ».
+2. Sur l'entrée **Musique** (celle où arrive Spotify) : ajoute **REKA Music**. La pastille devient verte : il reçoit ta voix.
+3. Toujours sur **Musique**, allume l'envoi **Discord**, en plus de **Monitor** pour l'entendre toi-même.
+
+Parle : la musique baisse, puis remonte quand tu te tais.
+
+![REKA Music](docs/images/reka-music.png)
+
+### Avec tes fichiers
+
+Pose **REKA Deck** sur une entrée libre, allume ses envois **Monitor** et **Discord**, et glisse tes musiques dedans. Tu peux aussi
+le mettre sur le micro, **après** REKA Voice : c'est plus simple, mais pour entendre la musique tu dois alors t'entendre parler.
+
+Il lit WAV, AIFF, FLAC, OGG, Opus et MP3, plus les formats de Windows (WMA, M4A). À l'ouverture de REKA, il est toujours en
+pause : rien ne part dans le micro sans que tu appuies sur lecture.
+
+![REKA Deck](docs/images/reka-deck.png)
+
+### Le lien voix
+
+REKA Voice annonce le niveau de ta voix sur un **lien**, que REKA Music et REKA Deck écoutent. Tout est sur le **Lien 1** au départ.
+Les trois autres servent si tu as plusieurs micros et que chacun doit baisser une musique différente.
+
+## Régler Discord
+
+Discord prend la musique pour du bruit et l'efface. Dans **Paramètres → Voix et vidéo** :
+
+- **Périphérique d'entrée** : la sortie virtuelle de Voicemeeter qui correspond à l'envoi **Discord** de REKA ;
+- **Suppression du bruit** (Krisp) : **aucune**. REKA Voice s'en charge, sur ta voix seulement ;
+- **Annulation de l'écho** : désactivée ;
+- **Contrôle automatique du gain** : désactivé ;
+- **Sensibilité** : coupe le réglage automatique et mets le curseur tout à gauche, sinon la musique seule ne passe pas.
+
+## Bon à savoir
+
+- **Délai** : l'anti-bruit ajoute 20 ms à ta voix. Sans lui (réglage « Naturel, délai minimum »), REKA Voice ajoute 1,5 ms.
+- **Micro d'un seul côté** (carte son) : dans REKA Voice, passe **Mono** sur **Gauche** ou **Droite**.
+- **Anti-bruit** : très efficace sur un ventilateur, un clavier ou une pièce bruyante, moins sur un souffle fin et constant. La
+  **porte** coupe ce qui reste entre tes phrases.
+- **REKA EQ** : double-clic pour ajouter ou retirer une bande, glisser pour la régler, molette pour sa largeur, clic droit pour sa forme.
+
+![REKA EQ](docs/images/reka-eq.png)
+
+## Compiler
+
+CMake 3.24 et un compilateur C++20 (Visual Studio 2022, GCC 13 ou Clang 17). JUCE est téléchargé tout seul.
+
+```bash
+cmake -S . -B build
+cmake --build build --config Release --parallel
+ctest --test-dir build -C Release --output-on-failure
+```
+
+Les plugins sont dans `build/bundle`. Le traitement du son (`src/dsp`) et le lien voix (`src/link`) ne dépendent pas de JUCE.
+Un tag `v0.1.0` publie une release avec l'installateur.
+
+## Licences
+
+Les composants tiers sont listés dans [LICENCES-TIERCES.md](LICENCES-TIERCES.md).
+
+**REKA** est développé par **Regrettable** et **Zerka**.
