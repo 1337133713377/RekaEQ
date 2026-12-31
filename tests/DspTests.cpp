@@ -148,7 +148,7 @@ static void voiceChainIsTransparentWhenOff() {
     auto l = in, r = in;
     inBlocks(l.size(), [&](size_t at, int n) { chain.process(&l[at], &r[at], n, p); });
     CHECK(std::abs(rmsDb(l, 24000) - rmsDb(in, 24000)) < 0.1f);
-    CHECK(chain.latencyFor(p) < 100);
+    CHECK(chain.latencyFor(p) < 130);
 }
 
 static void voiceInputModes() {
@@ -316,7 +316,7 @@ static void densityRebuildsTheSignal() {
         density.prepare(48000, musicTuning);
         auto l = sine(48000, f, 0.2f, 1.0), r = l;
         const float before = rmsDb(l, 24000);
-        for (size_t i = 0; i < l.size(); ++i) density.process(l[i], r[i], 0.0f);
+        for (size_t i = 0; i < l.size(); ++i) density.process(l[i], r[i], 0.0f, {});
         CHECK(std::abs(rmsDb(l, 24000) - before) < 0.1f);
     }
 }
@@ -419,6 +419,155 @@ static void voiceLinkCarriesLevel() {
     CHECK(music.read(3) < -119.0f); // plugin retiré : la musique remonte
 }
 
+// Crête réelle, mesurée à part : interpolation ×16 sur 129 points.
+static float truePeakDb(const Buffer& b, size_t from) {
+    double best = 0;
+    for (size_t i = from + 64; i + 64 < b.size(); ++i) {
+        if (std::abs(b[i]) < 0.3f) continue;
+        for (int p = -8; p < 8; ++p) {
+            double sum = 0;
+            for (int k = -64; k <= 64; ++k) {
+                const double t = p / 16.0 - k;
+                sum += static_cast<double>(b[static_cast<size_t>(static_cast<int>(i) + k)]) * (std::abs(t) < 1e-9 ? 1.0 : std::sin(pi * t) / (pi * t)) * (0.5 + 0.5 * std::cos(pi * t / 65));
+            }
+            best = std::max(best, std::abs(sum));
+        }
+    }
+    return static_cast<float>(20 * std::log10(best));
+}
+
+static void limiterHoldsTruePeaks() {
+    // Pire cas classique : 12 kHz décalé de 45°, dont aucun échantillon ne montre la vraie crête.
+    Buffer l(12000);
+    for (size_t i = 0; i < l.size(); ++i) l[i] = static_cast<float>(std::sin(2 * pi * 0.25 * static_cast<double>(i) + pi / 4));
+    auto r = l;
+    Limiter limiter;
+    limiter.prepare(48000);
+    for (size_t i = 0; i < l.size(); ++i) limiter.process(l[i], r[i], toGain(-2));
+    SHOW(truePeakDb(l, 6000));
+    CHECK(truePeakDb(l, 6000) < -1.9f);
+    // Bruit à fond jusqu'à 18 kHz, comme un morceau très chargé. (Du bruit blanc jusqu'à 24 kHz dépasse de 0,7 dB.)
+    auto n = noise(48000, 0.5f, 0.4);
+    const auto stages = EqStages::make({true, FilterType::HighCut, 17000, 0, 0.7071f, 2}, 48000, 0);
+    std::array<Biquad, 4> cut;
+    for (size_t k = 0; k < 4; ++k) cut[k].set(stages.coefs[k]);
+    for (auto& x : n)
+        for (auto& f : cut) x = f.process(0, x);
+    auto m = n;
+    limiter.reset();
+    for (size_t i = 0; i < n.size(); ++i) limiter.process(n[i], m[i], toGain(-2));
+    SHOW(truePeakDb(n, 2000));
+    CHECK(truePeakDb(n, 2000) < -1.8f);
+}
+
+static void equalizerMatchesAnalog() {
+    double worst = 0, worstOld = 0;
+    for (auto type : {FilterType::Bell, FilterType::HighShelf, FilterType::LowShelf})
+        for (double f0 : {100.0, 1000.0, 5000.0, 10000.0, 15000.0})
+            for (double gain : {-12.0, 6.0, 12.0})
+                for (double q : {0.71, 2.0}) {
+                    if (type != FilterType::Bell && q > 1) continue;
+                    for (double f = 30; f < 20000; f *= 1.1) {
+                        const double analog = 20 * std::log10(analogMagnitude(type, f / f0, q, gain));
+                        worst = std::max(worst, std::abs(20 * std::log10(matched(type, 48000, f0, q, gain).magnitude(48000, f)) - analog));
+                        worstOld = std::max(worstOld, std::abs(20 * std::log10(Coefs::make(type, 48000, f0, q, gain).magnitude(48000, f)) - analog));
+                    }
+                }
+    SHOW(worst);
+    SHOW(worstOld);
+    CHECK(worst < 1.0);
+}
+
+static void equalizerSlopesAndSides() {
+    for (int slope = 0; slope < 3; ++slope) {
+        EqParams p;
+        p.bands[0] = {true, FilterType::LowCut, 400, 0, 0.7071f, slope};
+        const double octave = Equalizer::responseDb(p, 48000, 100) - Equalizer::responseDb(p, 48000, 50);
+        CHECK(std::abs(octave - (slope == 0 ? 12 : slope == 1 ? 24 : 48)) < 0.5);
+        CHECK(std::abs(Equalizer::responseDb(p, 48000, 400) + 3.0) < 0.1);
+    }
+    // Couper les côtés ne touche pas la voix, au milieu.
+    Equalizer eq;
+    eq.prepare(48000);
+    EqParams p;
+    p.bands[0] = {true, FilterType::Bell, 1000, -18, 0.7f, 0, EqChannel::Side};
+    auto l = sine(48000, 1000, 0.1f, 0.5), r = l;
+    const auto before = l;
+    eq.process(l.data(), r.data(), static_cast<int>(l.size()), p);
+    CHECK(std::abs(rmsDb(l, 12000) - rmsDb(before, 12000)) < 0.01f);
+    l = before;
+    for (size_t i = 0; i < l.size(); ++i) r[i] = -l[i];
+    eq.process(l.data(), r.data(), static_cast<int>(l.size()), p);
+    CHECK(std::abs(rmsDb(l, 12000) - rmsDb(before, 12000) + 18) < 0.2f);
+}
+
+static void equalizerDynamicBands() {
+    float change[2];
+    for (int k = 0; k < 2; ++k) {
+        Equalizer eq;
+        eq.prepare(48000);
+        EqParams p;
+        p.bands[0] = {true, FilterType::Bell, 3000, 0, 1.0f, 0, EqChannel::Stereo, -10, -30};
+        auto l = sine(48000, 3000, toGain(k == 0 ? -40.0f : -10.0f), 1.0), r = l;
+        const float before = rmsDb(l, 24000);
+        inBlocks(l.size(), [&](size_t pos, int n) { eq.process(&l[pos], &r[pos], n, p); });
+        change[k] = rmsDb(l, 24000) - before;
+    }
+    SHOW(change[0]);
+    SHOW(change[1]);
+    CHECK(std::abs(change[0]) < 0.1f); // en dessous du seuil : rien
+    CHECK(std::abs(change[1] + 10) < 0.5f);
+}
+
+static void saturationDoesNotAlias() {
+    // 7 kHz saturé : l'harmonique 5 (35 kHz) se replierait à 13 kHz.
+    float alias[2];
+    for (int k = 0; k < 2; ++k) {
+        Oversampler over;
+        over.prepare();
+        auto l = sine(48000, 7000, 0.9f, 1.0), r = l;
+        const auto shape = [](float x) { return std::tanh(3.0f * x) / 3.0f; };
+        for (size_t i = 0; i < l.size(); ++i) {
+            if (k == 0) l[i] = shape(l[i]);
+            else over.process(l[i], r[i], shape);
+        }
+        alias[k] = at(l, 13000, 24000) - at(l, 7000, 24000);
+    }
+    SHOW(alias[0]);
+    SHOW(alias[1]);
+    CHECK(alias[1] < -75.0f);
+    Oversampler over; // sans saturation : transparent, au retard annoncé
+    over.prepare();
+    const auto in = sine(48000, 15000, 0.5f, 0.2);
+    auto l = in, r = in;
+    float error = 0;
+    for (size_t i = 0; i < l.size(); ++i) {
+        over.process(l[i], r[i], [](float x) { return x; });
+        if (i > 1000) error = std::max(error, std::abs(l[i] - in[i - Oversampler::latency]));
+    }
+    SHOW(error);
+    CHECK(error < 0.005f);
+}
+
+static void compressorStylesDiffer() {
+    // Rafales : la première milliseconde de chaque style montre s'il laisse passer l'attaque.
+    float first[4], settled[4];
+    for (int style = 0; style < 4; ++style) {
+        Compressor comp;
+        comp.prepare(48000);
+        comp.set(static_cast<CompStyle>(style), -30, 4, 6, 120);
+        const auto s = sine(48000, 500, 0.3f, 1.0);
+        for (size_t i = 0; i < s.size(); ++i) {
+            const float reduction = comp.next(s[i], s[i]);
+            if (i == 240) first[style] = reduction;
+            settled[style] = reduction;
+        }
+        std::printf("  style %d : %.1f dB apres 5 ms, %.1f dB installe\n", style, static_cast<double>(first[style]), static_cast<double>(settled[style]));
+        CHECK(settled[style] > 8 && settled[style] < 17);
+    }
+    CHECK(first[3] > first[0] && first[0] > first[2]);
+}
+
 int main() {
     const std::pair<const char*, void (*)()> tests[] = {
         {"limiteur", limiterNeverExceedsCeiling},
@@ -436,6 +585,12 @@ int main() {
         {"musique : basses et clarte", musicBassAndClarity},
         {"volume egalise : silences", levelerHoldsDuringPauses},
         {"voix radio", radioVoiceIsDenseAndSteady},
+        {"limiteur : vraies cretes", limiterHoldsTruePeaks},
+        {"egaliseur : fidele a l'analogique", equalizerMatchesAnalog},
+        {"egaliseur : pentes et cotes", equalizerSlopesAndSides},
+        {"egaliseur : bandes dynamiques", equalizerDynamicBands},
+        {"saturation sans repliement", saturationDoesNotAlias},
+        {"compresseur : styles", compressorStylesDiffer},
         {"lien voix", voiceLinkCarriesLevel},
     };
     for (const auto& [name, run] : tests) {

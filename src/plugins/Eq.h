@@ -15,6 +15,8 @@ public:
     static juce::String id(int band, const char* field) { return "b" + juce::String(band + 1) + "_" + field; }
     dsp::EqParams params() const;
 
+    std::array<std::atomic<float>, dsp::eqBands> dynamicDb{};
+
     // Son de sortie, pour l'analyseur de spectre. Lu seulement par l'interface.
     juce::AbstractFifo fifo{fifoSize};
     std::array<float, fifoSize> fifoData{};
@@ -26,7 +28,7 @@ protected:
 
 private:
     struct Raw {
-        std::atomic<float>*on, *type, *freq, *gain, *q;
+        std::atomic<float>*on, *type, *freq, *gain, *q, *slope, *channel, *range, *threshold;
     };
     std::array<Raw, dsp::eqBands> raw_{};
     dsp::Equalizer eq_;

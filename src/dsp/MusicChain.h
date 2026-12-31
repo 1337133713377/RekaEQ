@@ -43,6 +43,7 @@ private:
 struct MusicParams {
     bool enhanceOn = true;
     float bass = 0, punch = 0, clarity = 0, density = 0; // 0 à 1
+    std::array<float, broadcastBands> trimDb{};
     float inputDb = 0, lowCutHz = 30;
     bool levelOn = true;
     float targetLufs = -20;
@@ -158,7 +159,7 @@ private:
             air_.set(Coefs::make(FilterType::HighShelf, rate_, 7500.0, 0.707, 5.0 * static_cast<double>(clarity)));
         }
         float l = left, r = right;
-        density_.process(l, r, densityAmount_.next(p.density));
+        density_.process(l, r, densityAmount_.next(p.density), p.trimDb);
         // Basses au centre : elles gardent toute leur force quand Discord passe le micro en mono.
         const float mid = 0.5f * (l + r), side = monoBass_.process(0, 0.5f * (l - r));
         l = mid + side;

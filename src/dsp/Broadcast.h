@@ -1,7 +1,7 @@
 // Le son « antenne » : densité multibande, basses et aigus enrichis d'harmoniques. Pour la voix comme pour la musique.
 #pragma once
 
-#include "Core.h"
+#include "Crossover.h"
 
 namespace reka::dsp {
 
@@ -10,26 +10,6 @@ inline Coefs allPass(double sampleRate, double freq, double q) {
     const double b0 = (1.0 - alpha) / a0, b1 = -2.0 * std::cos(w) / a0;
     return {b0, b1, 1.0, b1, b0};
 }
-
-// Séparation Linkwitz-Riley du quatrième ordre : grave + aigu redonne le son d'origine, à la phase près.
-class Crossover {
-public:
-    void set(double sampleRate, double freq) {
-        for (auto& f : low_) f.set(Coefs::make(FilterType::HighCut, sampleRate, freq, 0.70710678, 0.0));
-        for (auto& f : high_) f.set(Coefs::make(FilterType::LowCut, sampleRate, freq, 0.70710678, 0.0));
-    }
-    void reset() {
-        for (auto& f : low_) f.reset();
-        for (auto& f : high_) f.reset();
-    }
-    void process(int ch, float x, float& low, float& high) {
-        low = low_[1].process(ch, low_[0].process(ch, x));
-        high = high_[1].process(ch, high_[0].process(ch, x));
-    }
-
-private:
-    std::array<Biquad, 2> low_, high_;
-};
 
 inline constexpr int broadcastBands = 4;
 
@@ -71,7 +51,8 @@ public:
         gainDb_ = {};
         countdown_ = 0;
     }
-    void process(float& left, float& right, float amount) {
+    // trimDb : la place voulue pour chaque bande, en plus de l'équilibre de départ.
+    void process(float& left, float& right, float amount, const std::array<float, broadcastBands>& trimDb) {
         const float now = 0.5f * (left * left + right * right), fast = fast_.next(now);
         // Le niveau d'ensemble ne descend pas pendant les silences : le souffle ne remonte pas entre deux mots.
         if (fast > 1.0e-6f && fast > program_ * 0.03f) program_ = now + (now > program_ && program_ < fast * 0.1f ? quick_ : slow_) * (program_ - now);
@@ -96,7 +77,7 @@ public:
                 // Une bande presque vide n'est pas remontée : ce serait du bruit.
                 const float trust = std::clamp((relative + 42.0f) / 14.0f, 0.0f, 1.0f);
                 gainDb_[b] = std::clamp(wanted, -14.0f, 9.0f * trust);
-                target_[b] = toGain(gainDb_[b]);
+                target_[b] = toGain(gainDb_[b] + trimDb[b]);
             }
         }
         left = right = 0.0f;
@@ -106,7 +87,7 @@ public:
             right += bands[1][b] * g;
         }
     }
-    const std::array<float, broadcastBands>& gainsDb() const { return gainDb_; }
+    const std::array<float, broadcastBands>& gainsDb() const { return gainDb_; } // sans les décalages choisis
 
 private:
     BroadcastTuning tuning_{};

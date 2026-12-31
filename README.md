@@ -8,7 +8,7 @@ s'efface toute seule quand tu parles.
 | Plugin | À poser sur | Ce qu'il fait |
 | --- | --- | --- |
 | **REKA Voice** | ton micro | Anti-bruit, porte, dé-esseur, puis une vraie chaîne **radio FM** |
-| **REKA EQ** | n'importe quelle entrée | Égaliseur à huit bandes avec spectre |
+| **REKA EQ** | n'importe quelle entrée | Égaliseur à huit bandes **dynamiques**, milieu / côtés, pentes jusqu'à 48 dB par octave |
 | **REKA Music** | l'entrée de Spotify, du navigateur… | **Son XXL** (basses, clarté, densité), et baisse sous ta voix |
 | **REKA Deck** | ton micro, ou une entrée libre | Lit tes fichiers audio directement dans le micro |
 
@@ -74,9 +74,22 @@ Dans Apple Music, active aussi **Réglages → Lecture → Lossless** et coupe l
 **Radio** (REKA Voice) met ta voix au même niveau de près ou de loin, équilibre ses crêtes, la compresse sur quatre bandes
 (**Densité**), lui donne du grave de proximité (**Corps**), de l'éclat (**Brillance**) et du volume (**Puissance**).
 
+Les quatre barres montrent ce que fait la densité, bande par bande. Glisse une barre pour la monter ou la baisser.
+
+## Aller plus loin
+
+- **A / B**, en haut de chaque fenêtre : garde deux versions de tes réglages et compare-les d'un clic.
+- **Bandes dynamiques** (REKA EQ) : règle **Dynamique** et **Seuil**, et la bande n'agit que quand il le faut. La courbe orange la
+  montre au travail. « Voix pro, dynamique » est un bon départ.
+- **Milieu / côtés** (REKA EQ) : traite la voix et la basse sans toucher à l'ampleur, ou l'inverse.
+- **Styles du compresseur** (REKA Voice) : **Voix**, **Doux**, **Punch** ou **Serré**. **Mélange** garde une part du son d'origine.
+
+Mesuré par les tests à 48 kHz : courbe de l'égaliseur à moins de 1 dB du modèle analogique jusqu'à 20 kHz, repliement de la
+saturation sous -100 dB, vraies crêtes à 0,2 dB du plafond au plus sur un contenu musical.
+
 ## Bon à savoir
 
-- **Délai** : l'anti-bruit ajoute 20 ms à ta voix. Sans lui (réglage « Naturel, délai minimum »), REKA Voice ajoute 1,5 ms.
+- **Délai** : l'anti-bruit ajoute 20 ms à ta voix. Sans lui (réglage « Naturel, délai minimum »), REKA Voice ajoute 2,5 ms.
 - **Micro d'un seul côté** (carte son) : dans REKA Voice, passe **Mono** sur **Gauche** ou **Droite**.
 - **Anti-bruit** : très efficace sur un ventilateur, un clavier ou une pièce bruyante, moins sur un souffle fin et constant. La
   **porte** coupe ce qui reste entre tes phrases.

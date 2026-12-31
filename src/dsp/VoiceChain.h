@@ -4,6 +4,7 @@
 #include "Broadcast.h"
 #include "Dynamics.h"
 #include "Leveler.h"
+#include "Matched.h"
 #include "NoiseReducer.h"
 
 namespace reka::dsp {
@@ -19,13 +20,15 @@ struct VoiceParams {
     float gateDb = -50, gateReleaseMs = 180;
     float lowDb = 0, presenceDb = 0, airDb = 0;
     bool deessOn = true;
-    float deess = 0.5f; // 0 à 1
+    float deess = 0.5f, deessHz = 6000; // 0 à 1
     bool compOn = true;
-    float compDb = -24, compRatio = 3, compGainDb = 4;
+    float compDb = -24, compRatio = 3, compGainDb = 4, compAttackMs = 6, compReleaseMs = 120, compMix = 1;
+    CompStyle compStyle = CompStyle::Voice;
     float warmth = 0; // 0 à 1
     bool radioOn = false;
     float density = 0.7f, body = 0.5f, shine = 0.5f; // 0 à 1
     float powerDb = 6;
+    std::array<float, broadcastBands> trimDb{};
     float outputDb = 0, ceilingDb = -2;
 };
 
@@ -44,6 +47,7 @@ public:
         comp_.prepare(sampleRate);
         deess_.prepare(sampleRate);
         limiter_.prepare(sampleRate);
+        shaper_.prepare();
         input_.prepare(sampleRate, 20.0f);
         output_.prepare(sampleRate, 20.0f);
         drive_.prepare(sampleRate, 20.0f);
@@ -68,13 +72,14 @@ public:
         comp_.reset();
         deess_.reset();
         limiter_.reset();
+        shaper_.reset();
         for (auto& filter : filters_) filter.reset();
         voice_.reset();
         fresh_ = true;
         switchFade_.snap(1.0f);
     }
 
-    int latencyFor(const VoiceParams& p) const { return limiter_.latency() + (p.denoiseOn ? noise_.latency() : 0); }
+    int latencyFor(const VoiceParams& p) const { return Oversampler::latency + limiter_.latency() + (p.denoiseOn ? noise_.latency() : 0); }
 
     void process(float* left, float* right, int count, const VoiceParams& p) {
         if (fresh_) {
@@ -82,7 +87,7 @@ public:
             output_.snap(toGain(p.outputDb + (p.compOn ? p.compGainDb : 0.0f)));
             drive_.snap(p.warmth);
             deessAmount_.snap(p.deessOn ? p.deess : 0.0f);
-            compMix_.snap(p.compOn ? 1.0f : 0.0f);
+            compMix_.snap(p.compOn ? p.compMix : 0.0f);
             tone_ = {p.lowCutHz, p.lowDb, p.presenceDb, p.airDb};
             denoising_ = p.denoiseOn;
             agcMix_.snap(p.radioOn ? 1.0f : 0.0f);
@@ -97,7 +102,8 @@ public:
         const float ceiling = toGain(p.ceilingDb);
         const bool stereo = p.mode == InputMode::Stereo;
         gate_.set(p.gateDb, p.gateReleaseMs);
-        comp_.set(p.compDb, p.compRatio, 6.0f, 120.0f);
+        comp_.set(p.compStyle, p.compDb, p.compRatio, p.compAttackMs, p.compReleaseMs);
+        deess_.setFrequency(p.deessHz);
         meters_ = {};
         meters_.gateGain = p.gateOn ? 0.0f : 1.0f;
 
@@ -148,15 +154,19 @@ public:
             }
             meters_.deessDb = std::max(meters_.deessDb, deess_.process(l, r, deessAmount_.next(p.deessOn ? p.deess : 0.0f)));
 
-            const float reduction = comp_.next(l, r) * compMix_.next(p.compOn ? 1.0f : 0.0f);
-            meters_.compDb = std::max(meters_.compDb, reduction);
-            const float gain = toGain(-reduction) * output_.next(outputGain);
+            const float reduction = comp_.next(l, r);
+            if (p.compOn) meters_.compDb = std::max(meters_.compDb, reduction);
+            const float mixed = compMix_.next(p.compOn ? p.compMix : 0.0f); // compression parallèle
+            const float gain = (1.0f - mixed + mixed * toGain(-reduction)) * output_.next(outputGain);
             const float drive = drive_.next(p.warmth);
             l *= gain;
             r *= gain;
             radio(l, r, p, i % 32 == 0);
-            l = warm(l, drive);
-            r = warm(r, drive);
+            const float clip = radioMix_.value();
+            shaper_.process(l, r, [&](float x) {
+                if (clip > 1.0e-4f) x += clip * (softClip(x) - x); // crêtes arrondies : le limiteur n'a presque rien à faire
+                return warm(x, drive);
+            });
             limiter_.process(l, r, ceiling);
             left[i] = l;
             right[i] = r;
@@ -197,15 +207,12 @@ private:
             l = f.process(0, l);
             r = f.process(1, r);
         }
-        density_.process(l, r, densityAmount_.next(p.density));
+        density_.process(l, r, densityAmount_.next(p.density), p.trimDb);
         bodyHarmonics_.process(l, r, 0.6f * body);
         shineHarmonics_.process(l, r, 0.4f * shine);
         const float power = toGain(2.0f + power_.next(p.powerDb)) /* 2 dB : ramène au niveau d'antenne */;
         l = shineShelf_.process(0, bodyShelf_.process(0, l)) * power;
         r = shineShelf_.process(1, bodyShelf_.process(1, r)) * power;
-        // Écrêtage doux des crêtes les plus hautes, pour que le limiteur n'ait presque rien à faire.
-        l = softClip(l);
-        r = softClip(r);
         left += mix * (l - left);
         right += mix * (r - right);
     }
@@ -235,10 +242,10 @@ private:
         const float coef = onePole(30.0f, rate_ / samples);
         const std::array<float, 4> target{p.lowCutHz, p.lowDb, p.presenceDb, p.airDb};
         for (size_t i = 0; i < 4; ++i) tone_[i] = target[i] + coef * (tone_[i] - target[i]);
-        filters_[0].set(Coefs::make(FilterType::LowCut, rate_, tone_[0], 0.707, 0.0));
-        filters_[1].set(Coefs::make(FilterType::LowShelf, rate_, 160.0, 0.707, tone_[1]));
-        filters_[2].set(Coefs::make(FilterType::Bell, rate_, 3500.0, 0.8, tone_[2]));
-        filters_[3].set(Coefs::make(FilterType::HighShelf, rate_, 9000.0, 0.707, tone_[3]));
+        filters_[0].set(matched(FilterType::LowCut, rate_, tone_[0], 0.707, 0.0));
+        filters_[1].set(matched(FilterType::LowShelf, rate_, 160.0, 0.707, tone_[1]));
+        filters_[2].set(matched(FilterType::Bell, rate_, 3500.0, 0.8, tone_[2]));
+        filters_[3].set(matched(FilterType::HighShelf, rate_, 9000.0, 0.707, tone_[3]));
     }
 
     double rate_ = 48000.0;
@@ -247,6 +254,7 @@ private:
     Compressor comp_;
     DeEsser deess_;
     Limiter limiter_;
+    Oversampler shaper_;
     std::array<Biquad, 4> filters_;
     std::array<float, 4> tone_{};
     Smooth input_, output_, drive_, deessAmount_, compMix_, switchFade_;

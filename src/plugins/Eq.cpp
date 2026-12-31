@@ -23,7 +23,11 @@ static Layout eqLayout() {
         addChoice(l, id("type").c_str(), name("forme").c_str(), typeNames(), start[b].type);
         addFloat(l, id("freq").c_str(), name("fréquence").c_str(), 20, 20000, start[b].freq, "Hz", 0, 640);
         addFloat(l, id("gain").c_str(), name("gain").c_str(), -18, 18, 0, "dB");
-        addFloat(l, id("q").c_str(), name("largeur (Q)").c_str(), 0.1f, 12, 0.71f, "", 2, 1);
+        addFloat(l, id("q").c_str(), name("largeur (Q)").c_str(), 0.1f, 24, 0.71f, "", 2, 1);
+        addChoice(l, id("slope").c_str(), name("pente").c_str(), {"12 dB/oct", "24 dB/oct", "48 dB/oct"}, 0);
+        addChoice(l, id("channel").c_str(), name("canal").c_str(), {String::fromUTF8("Stéréo"), "Milieu", String::fromUTF8("Côtés")}, 0);
+        addFloat(l, id("range").c_str(), name("dynamique").c_str(), -18, 18, 0, "dB");
+        addFloat(l, id("threshold").c_str(), name("seuil").c_str(), -70, 0, -36, "dB", 0);
     }
     addFloat(l, "output", "Sortie", -24, 24, 0, "dB");
     return l;
@@ -34,6 +38,8 @@ static std::vector<Preset> eqPresets() {
     return {
         {n("À plat"), {}},
         {n("Voix claire"), {{"b1_on", 1}, {"b1_freq", 90}, {"b3_on", 1}, {"b3_freq", 300}, {"b3_gain", -3}, {"b3_q", 1}, {"b6_on", 1}, {"b6_freq", 3800}, {"b6_gain", 3}, {"b7_on", 1}, {"b7_gain", 2}}},
+        {n("Voix pro, dynamique"), {{"b1_on", 1}, {"b1_freq", 80}, {"b1_slope", 1}, {"b2_on", 1}, {"b2_type", 2}, {"b2_freq", 220}, {"b2_q", 1.2f}, {"b2_range", -6}, {"b2_threshold", -34}, {"b4_on", 1}, {"b4_freq", 450}, {"b4_gain", -2}, {"b4_q", 1.2f}, {"b6_on", 1}, {"b6_freq", 3500}, {"b6_gain", 2.5f}, {"b6_range", -4}, {"b6_threshold", -32}, {"b7_on", 1}, {"b7_freq", 11000}, {"b7_gain", 3}}},
+        {n("Musique large, basse au centre"), {{"b1_on", 1}, {"b1_freq", 130}, {"b1_slope", 1}, {"b1_channel", 2}, {"b2_on", 1}, {"b2_freq", 70}, {"b2_gain", 3}, {"b7_on", 1}, {"b7_freq", 9000}, {"b7_gain", 3}, {"b7_channel", 2}}},
         {n("Voix radio"), {{"b1_on", 1}, {"b1_freq", 60}, {"b2_on", 1}, {"b2_freq", 150}, {"b2_gain", 4}, {"b4_on", 1}, {"b4_freq", 450}, {"b4_gain", -4}, {"b4_q", 1}, {"b6_on", 1}, {"b6_freq", 4500}, {"b6_gain", 3}}},
         {n("Micro trop nasillard"), {{"b1_on", 1}, {"b1_freq", 90}, {"b5_on", 1}, {"b5_freq", 1000}, {"b5_gain", -5}, {"b5_q", 1.6f}, {"b7_on", 1}, {"b7_gain", 1.5f}}},
         {n("Ronflement 50 Hz"), {{"b1_on", 1}, {"b1_freq", 70}, {"b2_on", 1}, {"b2_type", 5}, {"b2_freq", 50}, {"b2_q", 8}, {"b3_on", 1}, {"b3_type", 5}, {"b3_freq", 100}, {"b3_q", 8}, {"b4_on", 1}, {"b4_type", 5}, {"b4_freq", 150}, {"b4_q", 8}}},
@@ -45,7 +51,7 @@ static std::vector<Preset> eqPresets() {
 EqProcessor::EqProcessor() : RekaProcessor("REKA EQ", eqLayout(), eqPresets()) {
     for (int b = 0; b < eqBands; ++b) {
         const auto get = [&](const char* field) { return apvts.getRawParameterValue(id(b, field)); };
-        raw_[static_cast<size_t>(b)] = {get("on"), get("type"), get("freq"), get("gain"), get("q")};
+        raw_[static_cast<size_t>(b)] = {get("on"), get("type"), get("freq"), get("gain"), get("q"), get("slope"), get("channel"), get("range"), get("threshold")};
     }
 }
 
@@ -55,7 +61,8 @@ dsp::EqParams EqProcessor::params() const {
     dsp::EqParams p;
     for (size_t b = 0; b < eqBands; ++b) {
         const auto& r = raw_[b];
-        p.bands[b] = {r.on->load() > 0.5f, static_cast<FilterType>(static_cast<int>(r.type->load())), r.freq->load(), r.gain->load(), r.q->load()};
+        p.bands[b] = {r.on->load() > 0.5f, static_cast<FilterType>(static_cast<int>(r.type->load())), r.freq->load(), r.gain->load(), r.q->load(),
+                      static_cast<int>(r.slope->load()), static_cast<dsp::EqChannel>(static_cast<int>(r.channel->load())), r.range->load(), r.threshold->load()};
     }
     p.outputDb = value("output");
     return p;
@@ -63,6 +70,7 @@ dsp::EqParams EqProcessor::params() const {
 
 void EqProcessor::processDsp(float* left, float* right, int count) {
     eq_.process(left, right, count, params());
+    for (size_t b = 0; b < eqBands; ++b) dynamicDb[b].store(eq_.dynamicDb()[b], std::memory_order_relaxed);
     const auto scope = fifo.write(count); // plein (fenêtre fermée) : on n'écrit pas
     int at = 0;
     scope.forEach([&](int index) {
@@ -283,11 +291,17 @@ private:
     void drawCurve(Graphics& g) {
         const auto p = eq_.params();
         const double rate = eq_.getSampleRate() > 0 ? eq_.getSampleRate() : 48000.0;
-        const auto trace = [&](const dsp::EqParams& params) {
+        std::array<float, eqBands> live{};
+        bool moving = false;
+        for (size_t b = 0; b < eqBands; ++b) {
+            live[b] = eq_.dynamicDb[b].load();
+            moving = moving || std::abs(live[b]) > 0.05f;
+        }
+        const auto trace = [&](const dsp::EqParams& params, const std::array<float, eqBands>* extra = nullptr) {
             Path path;
             for (int px = 0; px <= getWidth(); px += 2) {
                 const double f = std::min(freqAt(static_cast<float>(px)), rate * 0.49);
-                const float py = y(jlimit(-40.0, 40.0, dsp::Equalizer::responseDb(params, rate, f)));
+                const float py = y(jlimit(-40.0, 40.0, dsp::Equalizer::responseDb(params, rate, f, extra)));
                 px == 0 ? path.startNewSubPath(0.0f, py) : path.lineTo(static_cast<float>(px), py);
             }
             return path;
@@ -301,6 +315,10 @@ private:
             path.closeSubPath();
             g.setColour(bandColour(selected).withAlpha(0.18f));
             g.fillPath(path);
+        }
+        if (moving) { // la courbe telle qu'elle agit en ce moment
+            g.setColour(ui::colour::amber);
+            g.strokePath(trace(p, &live), PathStrokeType(1.8f, PathStrokeType::curved));
         }
         g.setColour(ui::colour::text);
         g.strokePath(trace(p), PathStrokeType(2.2f, PathStrokeType::curved));
@@ -357,7 +375,7 @@ private:
 class EqEditor : public ui::RekaEditor {
 public:
     explicit EqEditor(EqProcessor& p)
-        : RekaEditor(p, "REKA EQ", "égaliseur à huit bandes", ui::colour::blue, 1000, 580), eq_(p), graph_(p) {
+        : RekaEditor(p, "REKA EQ", "huit bandes dynamiques, précises jusqu'en haut", ui::colour::blue, 1000, 580), eq_(p), graph_(p) {
         auto area = body();
         auto bottom = area.removeFromBottom(160);
         area.removeFromBottom(10);
@@ -407,13 +425,23 @@ private:
         panel_->addKnob(eq_, EqProcessor::id(band, "freq"), "Fréquence");
         panel_->addKnob(eq_, EqProcessor::id(band, "gain"), "Gain");
         panel_->addKnob(eq_, EqProcessor::id(band, "q"), "Largeur (Q)");
+        panel_->addKnob(eq_, EqProcessor::id(band, "range"), "Dynamique");
+        panel_->addKnob(eq_, EqProcessor::id(band, "threshold"), "Seuil");
         content.addAndMakeVisible(*panel_);
         panel_->setBounds(panelArea_.withTrimmedLeft(210));
         type_ = std::make_unique<ui::Choice>(eq_, EqProcessor::id(band, "type"));
+        slope_ = std::make_unique<ui::Choice>(eq_, EqProcessor::id(band, "slope"));
+        channel_ = std::make_unique<ui::Choice>(eq_, EqProcessor::id(band, "channel"));
+        slope_->setTooltip(ui::utf8("Raideur des coupe-bas et coupe-haut"));
+        channel_->setTooltip(ui::utf8("Milieu : la voix et la basse. Côtés : l'ampleur."));
         on_ = std::make_unique<ui::Toggle>(eq_, EqProcessor::id(band, "on"));
         panel_->addAndMakeVisible(*type_);
         panel_->addAndMakeVisible(*on_);
-        type_->setBounds(12, 8, 160, 26);
+        panel_->addAndMakeVisible(*slope_);
+        panel_->addAndMakeVisible(*channel_);
+        type_->setBounds(12, 8, 150, 26);
+        slope_->setBounds(170, 8, 118, 26);
+        channel_->setBounds(296, 8, 104, 26);
         on_->setBounds(panel_->getWidth() - 48, 8, 36, 26);
         if (bandsPanel_ == nullptr) {
             bandsPanel_ = std::make_unique<ui::Panel>("Bandes");
@@ -427,6 +455,8 @@ private:
         graph_.refresh();
         meter_->push(take(eq_.outputPeak[0]), take(eq_.outputPeak[1]));
         for (auto* chip : chips_) chip->repaint();
+        slope_->setEnabled(dsp::isCut(eq_.params().bands[static_cast<size_t>(graph_.selected)].type));
+        slope_->setAlpha(slope_->isEnabled() ? 1.0f : 0.35f);
     }
 
     EqProcessor& eq_;
@@ -434,7 +464,7 @@ private:
     ui::Panel output_{"Sortie"};
     ui::LevelMeter* meter_ = nullptr;
     std::unique_ptr<ui::Panel> panel_, bandsPanel_;
-    std::unique_ptr<ui::Choice> type_;
+    std::unique_ptr<ui::Choice> type_, slope_, channel_;
     std::unique_ptr<ui::Toggle> on_;
     Component chipsHolder_;
     OwnedArray<Chip> chips_;

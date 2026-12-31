@@ -110,13 +110,41 @@ private:
 };
 
 // Ce que fait la densité multibande : chaque bande monte ou descend en direct.
-class BandBars : public juce::Component {
+// Glisser une bande la monte ou la baisse (réglages trim1 à trim4), double-clic la remet à zéro.
+class BandBars : public juce::Component, public juce::SettableTooltipClient {
 public:
+    explicit BandBars(RekaProcessor&);
+    void mouseDown(const juce::MouseEvent&) override;
+    void mouseDrag(const juce::MouseEvent&) override;
+    void mouseUp(const juce::MouseEvent&) override;
+    void mouseDoubleClick(const juce::MouseEvent&) override;
     void push(const std::array<std::atomic<float>, 4>& gainsDb);
     void paint(juce::Graphics&) override;
 
 private:
+    std::array<juce::RangedAudioParameter*, 4> trims_{};
     std::array<float, 4> shown_{};
+    int dragging_ = -1;
+    float startDb_ = 0;
+};
+
+// Deux éléments côte à côte sur la ligne du bas d'une section.
+class Row : public juce::Component {
+public:
+    Row(std::unique_ptr<juce::Component> first, int firstWidth, std::unique_ptr<juce::Component> second)
+        : first_(std::move(first)), second_(std::move(second)), width_(firstWidth) {
+        addAndMakeVisible(*first_);
+        addAndMakeVisible(*second_);
+    }
+    void resized() override {
+        auto area = getLocalBounds();
+        first_->setBounds(area.removeFromLeft(width_));
+        second_->setBounds(area.withTrimmedLeft(12));
+    }
+
+private:
+    std::unique_ptr<juce::Component> first_, second_;
+    int width_;
 };
 
 // Pastille « voix reçue » et choix du lien.

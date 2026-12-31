@@ -110,6 +110,15 @@ static void common(const char* name) {
         }
         CHECK(std::isfinite(run(p, 0.2, 0.2f)));
     }
+    // A/B : B part de A, puis chacun garde ses réglages.
+    const float atA = p.value("output");
+    p.swapAB();
+    CHECK(std::abs(p.value("output") - atA) < 0.01f);
+    set(p, "output", -7);
+    p.swapAB();
+    CHECK(std::abs(p.value("output") - atA) < 0.01f);
+    p.swapAB();
+    CHECK(std::abs(p.value("output") + 7) < 0.01f);
     MemoryBlock state;
     p.getStateInformation(state);
     P copy;
@@ -256,7 +265,7 @@ int main(int argc, char** argv) {
     const auto talking = [](int i) { return (i / 45) % 2 == 1; };
     capture<reka::VoiceProcessor>(folder, "reka-voice", [](auto& p) { p.applyPreset(0); set(p, "denoise_on", 1); set(p, "denoise", 0); },
                                   [&](auto& p, int) { feed(p, 0.5f); });
-    capture<reka::EqProcessor>(folder, "reka-eq", [](auto& p) { p.applyPreset(1); }, [&](auto& p, int) { feed(p, 0.5f); });
+    capture<reka::EqProcessor>(folder, "reka-eq", [](auto& p) { p.applyPreset(2); }, [&](auto& p, int) { feed(p, 0.5f); });
     reka::VoiceLink link;
     capture<reka::MusicProcessor>(folder, "reka-music", [](auto& p) { p.applyPreset(1); },
                                   [&](auto& p, int i) {

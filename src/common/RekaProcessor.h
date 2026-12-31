@@ -31,6 +31,10 @@ public:
     void applyPreset(int index);
     juce::String presetName() const { return apvts.state.getProperty("preset", "").toString(); }
 
+    // Deux versions des réglages, pour comparer d'un clic.
+    void swapAB();
+    bool showingB() const { return showingB_; }
+
     // Crêtes depuis la dernière lecture, pour les VU-mètres.
     std::array<std::atomic<float>, 2> inputPeak{}, outputPeak{};
 
@@ -69,6 +73,8 @@ private:
     void timerCallback() override;
 
     juce::String name_;
+    juce::ValueTree other_;
+    bool showingB_ = false;
     std::vector<Preset> presets_;
     juce::AudioProcessorParameter* bypass_ = nullptr;
     juce::AudioBuffer<float> work_, dry_;

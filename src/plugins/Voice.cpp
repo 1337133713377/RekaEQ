@@ -17,6 +17,7 @@ static Layout voiceLayout() {
     addFloat(l, "gate_release", "Fermeture de la porte", 40, 1000, 180, "ms", 0, 200);
     addBool(l, "deess_on", "Dé-esseur", true);
     addFloat(l, "deess", "Force du dé-esseur", 0, 100, 50, "%", 0);
+    addFloat(l, "deess_freq", "Fréquence du dé-esseur", 3000, 10000, 6000, "Hz", 0);
     addFloat(l, "low", "Grave", -12, 12, 0, "dB");
     addFloat(l, "presence", "Présence", -12, 12, 0, "dB");
     addFloat(l, "air", "Air", -12, 12, 0, "dB");
@@ -24,12 +25,17 @@ static Layout voiceLayout() {
     addBool(l, "comp_on", "Compresseur", true);
     addFloat(l, "comp", "Seuil du compresseur", -50, 0, -24, "dB", 0);
     addFloat(l, "ratio", "Ratio", 1, 12, 3, ": 1", 1, 3.5f);
+    addChoice(l, "comp_style", "Style du compresseur", {"Voix", "Doux", "Punch", String::fromUTF8("Serré")}, 0);
+    addFloat(l, "comp_attack", "Attaque du compresseur", 0.5f, 80, 6, "ms", 1, 10);
+    addFloat(l, "comp_release", "Relâchement du compresseur", 20, 1000, 120, "ms", 0, 150);
+    addFloat(l, "comp_mix", "Mélange du compresseur", 0, 100, 100, "%", 0);
     addFloat(l, "makeup", "Gain du compresseur", 0, 24, 4, "dB");
     addBool(l, "radio_on", "Radio", true);
     addFloat(l, "density", "Densité", 0, 100, 75, "%", 0);
     addFloat(l, "body", "Corps", 0, 100, 60, "%", 0);
     addFloat(l, "shine", "Brillance", 0, 100, 55, "%", 0);
     addFloat(l, "power", "Puissance", 0, 12, 6, "dB");
+    for (int b = 1; b <= 4; ++b) addFloat(l, ("trim" + String(b)).toRawUTF8(), ("Bande " + String(b)).toRawUTF8(), -12, 12, 0, "dB");
     addFloat(l, "output", "Sortie", -24, 12, 0, "dB");
     addFloat(l, "ceiling", "Plafond", -12, 0, -2, "dB");
     addLink(l);
@@ -41,11 +47,11 @@ static std::vector<Preset> voicePresets() {
     return {
         {n("Radio FM"), {}},
         {n("Radio de nuit : grave et intime"), {{"density", 80}, {"body", 90}, {"shine", 35}, {"power", 5}, {"warmth", 30}, {"lowcut", 55}, {"presence", -1}}},
-        {n("Animateur matinale : ça claque"), {{"density", 95}, {"body", 45}, {"shine", 80}, {"power", 9}, {"presence", 2}, {"deess", 70}}},
+        {n("Animateur matinale : ça claque"), {{"density", 95}, {"body", 45}, {"shine", 80}, {"power", 9}, {"comp_style", 3}, {"presence", 2}, {"deess", 70}}},
         {n("Bande-annonce de cinéma"), {{"density", 90}, {"body", 100}, {"shine", 50}, {"power", 7}, {"warmth", 45}, {"low", 3}, {"lowcut", 45}}},
         {n("Pièce bruyante, son radio"), {{"denoise", 100}, {"gate", -42}, {"gate_release", 120}, {"lowcut", 100}, {"density", 60}}},
         {n("Discord : voix claire"), {{"radio_on", 0}, {"presence", 2.5f}, {"air", 1.5f}, {"low", -1.5f}}},
-        {n("Naturel, délai minimum"), {{"radio_on", 0}, {"denoise_on", 0}, {"comp", -20}, {"ratio", 2}, {"makeup", 2}, {"deess", 30}}},
+        {n("Naturel, délai minimum"), {{"radio_on", 0}, {"denoise_on", 0}, {"comp_style", 1}, {"comp", -20}, {"ratio", 2}, {"makeup", 2}, {"deess", 30}}},
         {n("Chant sur la musique"), {{"radio_on", 0}, {"denoise_on", 0}, {"gate_on", 0}, {"comp", -26}, {"ratio", 3.5f}, {"makeup", 6}, {"air", 3}, {"warmth", 20}}},
     };
 }
@@ -79,6 +85,12 @@ dsp::VoiceParams VoiceProcessor::params() const {
     p.body = value("body") * 0.01f;
     p.shine = value("shine") * 0.01f;
     p.powerDb = value("power");
+    p.trimDb = {value("trim1"), value("trim2"), value("trim3"), value("trim4")};
+    p.deessHz = value("deess_freq");
+    p.compStyle = static_cast<dsp::CompStyle>(static_cast<int>(value("comp_style")));
+    p.compAttackMs = value("comp_attack");
+    p.compReleaseMs = value("comp_release");
+    p.compMix = value("comp_mix") * 0.01f;
     p.outputDb = value("output");
     p.ceilingDb = value("ceiling");
     return p;
@@ -117,6 +129,7 @@ public:
         gate_.setFooter(own(gateBar_ = new ui::ReductionBar(60.0f)));
         deess_.setToggle(p, "deess_on");
         deess_.addKnob(p, "deess", "Force");
+        deess_.addKnob(p, "deess_freq", "Fréquence");
         deess_.setFooter(own(deessBar_ = new ui::ReductionBar(12.0f)));
 
         tone_.addKnob(p, "low", "Grave");
@@ -126,14 +139,19 @@ public:
         comp_.setToggle(p, "comp_on");
         comp_.addKnob(p, "comp", "Seuil");
         comp_.addKnob(p, "ratio", "Ratio");
+        comp_.addKnob(p, "comp_attack", "Attaque");
+        comp_.addKnob(p, "comp_release", "Relâche");
+        comp_.addKnob(p, "comp_mix", "Mélange");
         comp_.addKnob(p, "makeup", "Gain");
-        comp_.setFooter(own(compBar_ = new ui::ReductionBar(20.0f)));
+        auto style = std::make_unique<ui::Choice>(p, "comp_style");
+        style->setTooltip(ui::utf8("Voix : polyvalent. Doux : lent et transparent. Punch : garde l'attaque des mots. Serré : rapide et ferme."));
+        comp_.setFooter(std::make_unique<ui::Row>(std::move(style), 130, own(compBar_ = new ui::ReductionBar(20.0f))));
         radio_.setToggle(p, "radio_on");
         radio_.addKnob(p, "density", "Densité");
         radio_.addKnob(p, "body", "Corps");
         radio_.addKnob(p, "shine", "Brillance");
         radio_.addKnob(p, "power", "Puissance");
-        radio_.setSide(own(bands_ = new ui::BandBars), 160);
+        radio_.setSide(own(bands_ = new ui::BandBars(p)), 160);
         output_.addKnob(p, "output", "Niveau");
         output_.addKnob(p, "ceiling", "Plafond");
         auto link = std::make_unique<ui::LinkBox>(p);
@@ -152,10 +170,10 @@ public:
             row.removeFromLeft(10);
         };
         place(top, input_, 296);
-        place(top, noise_, 180);
-        place(top, gate_, 260);
+        place(top, noise_, 156);
+        place(top, gate_, 248);
         place(top, deess_, top.getWidth());
-        place(area, tone_, 520);
+        place(area, tone_, 390);
         place(area, comp_, area.getWidth());
         place(last, radio_, 676);
         place(last, output_, last.getWidth());

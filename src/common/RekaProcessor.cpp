@@ -66,6 +66,17 @@ void RekaProcessor::applyPreset(int index) {
     apvts.state.setProperty("preset", preset.name, nullptr);
 }
 
+void RekaProcessor::swapAB() {
+    const auto current = apvts.copyState();
+    if (other_.isValid()) { // la première fois, B part d'une copie de A
+        auto next = other_.createCopy();
+        next.setProperty("largeur", current.getProperty("largeur"), nullptr);
+        apvts.replaceState(next);
+    }
+    other_ = current;
+    showingB_ = !showingB_;
+}
+
 bool RekaProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const {
     const auto out = layouts.getMainOutputChannelSet();
     return layouts.getMainInputChannelSet() == out && (out == AudioChannelSet::stereo() || out == AudioChannelSet::mono());

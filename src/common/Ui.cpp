@@ -302,6 +302,33 @@ void ReductionBar::paint(Graphics& g) {
     g.drawText(shown_ < 0.05f ? String("0 dB") : "-" + String(std::min(shown_, range_), 1) + " dB", text, Justification::centredRight);
 }
 
+BandBars::BandBars(RekaProcessor& p) {
+    for (int b = 0; b < 4; ++b) trims_[static_cast<size_t>(b)] = p.apvts.getParameter("trim" + String(b + 1));
+    setTooltip(utf8("Ce que fait la densité, bande par bande. Glisse une bande pour la monter ou la baisser, double-clic pour revenir à zéro."));
+}
+
+void BandBars::mouseDown(const MouseEvent& e) {
+    dragging_ = jlimit(0, 3, e.x * 4 / std::max(1, getWidth()));
+    auto& p = *trims_[static_cast<size_t>(dragging_)];
+    startDb_ = p.convertFrom0to1(p.getValue());
+    p.beginChangeGesture();
+}
+
+void BandBars::mouseDrag(const MouseEvent& e) {
+    if (dragging_ < 0) return;
+    auto& p = *trims_[static_cast<size_t>(dragging_)];
+    p.setValueNotifyingHost(p.convertTo0to1(jlimit(-12.0f, 12.0f, startDb_ - static_cast<float>(e.getDistanceFromDragStartY()) * 0.15f)));
+}
+
+void BandBars::mouseUp(const MouseEvent&) {
+    if (dragging_ >= 0) trims_[static_cast<size_t>(dragging_)]->endChangeGesture();
+    dragging_ = -1;
+}
+
+void BandBars::mouseDoubleClick(const MouseEvent&) {
+    if (dragging_ >= 0) trims_[static_cast<size_t>(dragging_)]->setValueNotifyingHost(0.5f);
+}
+
 void BandBars::push(const std::array<std::atomic<float>, 4>& gains) {
     for (size_t b = 0; b < shown_.size(); ++b) shown_[b] += 0.4f * (gains[b].load(std::memory_order_relaxed) - shown_[b]);
     repaint();
@@ -321,6 +348,11 @@ void BandBars::paint(Graphics& g) {
         const float gain = shown_[static_cast<size_t>(b)], y = middle - jlimit(-1.0f, 1.0f, gain / 14.0f) * half;
         g.setColour(gain >= 0.0f ? accent : colour::amber);
         g.fillRect(slot.withTop(std::min(y, middle)).withBottom(std::max(y, middle) + 1.0f));
+        const float trim = trims_[static_cast<size_t>(b)]->convertFrom0to1(trims_[static_cast<size_t>(b)]->getValue());
+        const float mark = middle - trim / 14.0f * half;
+        g.setColour(colour::text);
+        g.fillRoundedRectangle(slot.getX() - 2.0f, mark - 1.5f, slot.getWidth() + 4.0f, 3.0f, 1.5f);
+        if (dragging_ == b || std::abs(trim) > 0.05f) g.drawText((trim > 0 ? "+" : "") + String(trim, 1), slot.withHeight(14.0f).expanded(6.0f, 0.0f), Justification::centred);
         g.setColour(colour::textDim);
         static const char* const labels[] = {"Grave", "Bas", "Haut", "Aigu"};
         g.drawText(labels[b], names.withX(area.getX() + width * static_cast<float>(b)).withWidth(width), Justification::centred);
@@ -358,6 +390,13 @@ struct RekaEditor::Header : public Component {
         presets.onChange = [this, &p] {
             if (presets.getSelectedId() > 0) p.applyPreset(presets.getSelectedId() - 1);
         };
+        compare.onClick = [this, &p] {
+            p.swapAB();
+            compare.setButtonText(p.showingB() ? "B" : "A");
+        };
+        compare.setButtonText(p.showingB() ? "B" : "A");
+        compare.setTooltip(utf8("Comparer : garde deux versions de tes réglages, A et B, et passe de l'une à l'autre."));
+        addAndMakeVisible(compare);
         addAndMakeVisible(presets);
         addAndMakeVisible(power);
     }
@@ -373,11 +412,13 @@ struct RekaEditor::Header : public Component {
         area.removeFromLeft(GlyphArrangement::getStringWidthInt(name, title_) + 14);
         g.setFont(font(13.0f));
         g.setColour(colour::textDim);
-        g.drawText(subtitle_, area.withTrimmedRight(290), Justification::centredLeft);
+        g.drawText(subtitle_, area.withTrimmedRight(334), Justification::centredLeft);
     }
     void resized() override {
         auto area = getLocalBounds().reduced(16, 15);
         power.setBounds(area.removeFromRight(30));
+        area.removeFromRight(10);
+        compare.setBounds(area.removeFromRight(34));
         area.removeFromRight(10);
         presets.setBounds(area.removeFromRight(230));
     }
@@ -411,6 +452,7 @@ struct RekaEditor::Header : public Component {
     String title_, subtitle_;
     Image logo_;
     ComboBox presets;
+    TextButton compare;
     Power power;
 };
 
@@ -453,6 +495,7 @@ void RekaEditor::paint(Graphics& g) { g.fillAll(colour::window); }
 void RekaEditor::showPreset() {
     const auto name = processor_.presetName();
     if (header_->presets.getText() == name || header_->presets.isPopupActive()) return;
+    if (name.isEmpty()) header_->presets.setSelectedId(0, dontSendNotification);
     for (int i = 0; i < header_->presets.getNumItems(); ++i)
         if (header_->presets.getItemText(i) == name) header_->presets.setSelectedItemIndex(i, dontSendNotification);
 }
