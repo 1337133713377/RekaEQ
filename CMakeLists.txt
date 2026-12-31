@@ -62,7 +62,6 @@ set(reka_definitions
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0
-    JUCE_USE_MP3AUDIOFORMAT=1
     JUCE_MODAL_LOOPS_PERMITTED=0)
 set(reka_modules juce::juce_audio_formats juce::juce_audio_processors juce::juce_dsp juce::juce_gui_basics)
 
@@ -93,18 +92,16 @@ reka_plugin(RekaEq "REKA EQ" RkEq "Égaliseur à huit bandes" EQ)
 target_sources(RekaEq PRIVATE src/plugins/Eq.cpp src/plugins/EqEntry.cpp)
 reka_plugin(RekaMusic "REKA Music" RkMu "Musique qui s'efface sous la voix" Dynamics)
 target_sources(RekaMusic PRIVATE src/plugins/Music.cpp src/plugins/MusicShared.cpp src/plugins/MusicEntry.cpp)
-reka_plugin(RekaDeck "REKA Deck" RkDk "Lecteur de musique dans le micro" Tools)
-target_sources(RekaDeck PRIVATE src/plugins/Deck.cpp src/plugins/Player.cpp src/plugins/Jingles.cpp src/plugins/MusicShared.cpp src/plugins/DeckEntry.cpp)
 
-# Les quatre plugins réunis dans build/bundle, prêts à copier dans le dossier VST3.
+# Les trois plugins réunis dans build/bundle, prêts à copier dans le dossier VST3.
 set(bundle_commands)
-foreach(target RekaVoice RekaEq RekaMusic RekaDeck)
+foreach(target RekaVoice RekaEq RekaMusic)
     get_target_property(product ${target} JUCE_PRODUCT_NAME)
     list(APPEND bundle_commands COMMAND ${CMAKE_COMMAND} -E copy_directory
         "$<GENEX_EVAL:$<TARGET_PROPERTY:${target}_VST3,JUCE_PLUGIN_ARTEFACT_FILE>>" "${CMAKE_BINARY_DIR}/bundle/${product}.vst3")
 endforeach()
 add_custom_target(reka_bundle ALL ${bundle_commands} VERBATIM)
-add_dependencies(reka_bundle RekaVoice_VST3 RekaEq_VST3 RekaMusic_VST3 RekaDeck_VST3)
+add_dependencies(reka_bundle RekaVoice_VST3 RekaEq_VST3 RekaMusic_VST3)
 
 # --- Tests -------------------------------------------------------------------------------------------------------
 if(REKA_BUILD_TESTS)
@@ -117,7 +114,7 @@ if(REKA_BUILD_TESTS)
     set_target_properties(reka_plugin_tests PROPERTIES WIN32_EXECUTABLE OFF)
     target_sources(reka_plugin_tests PRIVATE tests/PluginTests.cpp
         src/common/RekaProcessor.cpp src/common/Ui.cpp src/plugins/Voice.cpp src/plugins/Eq.cpp src/plugins/Music.cpp
-        src/plugins/MusicShared.cpp src/plugins/Deck.cpp src/plugins/Player.cpp src/plugins/Jingles.cpp)
+        src/plugins/MusicShared.cpp)
     target_compile_definitions(reka_plugin_tests PRIVATE ${reka_definitions})
     target_link_libraries(reka_plugin_tests PRIVATE reka_dsp reka_assets ${reka_modules} juce::juce_recommended_config_flags)
     juce_add_console_app(reka_render PRODUCT_NAME reka_render)

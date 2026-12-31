@@ -253,7 +253,7 @@ public:
         output_.addKnob(p, "output", "Niveau");
         output_.addKnob(p, "ceiling", "Plafond");
         auto link = std::make_unique<ui::LinkBox>(p);
-        link->setTooltip(ui::utf8("REKA Music et REKA Deck réglés sur le même lien baissent la musique quand tu parles."));
+        link->setTooltip(ui::utf8("REKA Music réglé sur le même lien baisse la musique quand tu parles."));
         link->setAlive(true);
         output_.setFooter(std::move(link));
         output_.setSide(own(outMeter_ = new ui::LevelMeter), 34);

@@ -1,4 +1,4 @@
-// Base des quatre plugins : réglages, sauvegarde, contournement, retard annoncé et niveaux.
+// Base des trois plugins : réglages, sauvegarde, contournement, retard annoncé et niveaux.
 #pragma once
 
 #include "dsp/Core.h"

@@ -1,4 +1,4 @@
-// Lien voix : REKA Voice annonce le niveau de la voix, REKA Music et REKA Deck le lisent pour baisser la musique.
+// Lien voix : REKA Voice annonce le niveau de la voix, REKA Music le lit pour baisser la musique.
 //
 // Les hôtes de REKA n'ont pas de sidechain d'une strip à l'autre. Le niveau passe donc par quelques octets de
 // mémoire partagée, sans verrou : cela marche d'un plugin à l'autre, même si REAPER les isole dans des processus.

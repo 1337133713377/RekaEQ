@@ -1,5 +1,5 @@
 """
-Les quatre plugins installés, chargés par le vrai moteur de REKA (reka-host.exe), avec un faux Voicemeeter.
+Les trois plugins installés, chargés par le vrai moteur de REKA (reka-host.exe), avec un faux Voicemeeter.
 
 Copié par la CI dans reaper_mixer/tests du dépôt REKA, dont il reprend les outils. Windows seulement.
 """
@@ -12,8 +12,8 @@ import pytest
 from test_reka_host_native import FAKE_VM, _read_output, _wait, launcher
 
 VST3 = Path(os.environ["CommonProgramFiles"]) / "VST3"
-# Plugin → strip. Canaux du faux Voicemeeter : strip 1 = 2-3, strip 4 = 4-5.
-PLACES = {"REKA Voice": 0, "REKA EQ": 1, "REKA Music": 3, "REKA Deck": 4}
+# Plugin → strip. Canaux du faux Voicemeeter : strip 1 = 2-3.
+PLACES = {"REKA Voice": 0, "REKA EQ": 1, "REKA Music": 3}
 
 
 def test_reka_trouve_les_plugins():
@@ -55,10 +55,10 @@ def test_les_plugins_marchent_dans_reka(qapp, cfg, tmp_path):
         assert _wait(qapp, lambda: 20 < host.strip_latency_ms(0) < 25, 10), host.strip_latency_ms(0)
         assert host.strip_latency_ms(1) == 0
 
-        # Le son passe : l'égaliseur à plat et le Deck à l'arrêt rendent l'entrée telle quelle.
+        # Le son passe : l'égaliseur à plat rend l'entrée telle quelle.
         def intact():
             v = _read_output(out)
-            return all(close(v.get(c, -9), (c + 1) / 100) for c in (2, 3, 4, 5))
+            return all(close(v.get(c, -9), (c + 1) / 100) for c in (2, 3))
         assert _wait(qapp, intact, 20), _read_output(out)
 
         # Chaque fenêtre s'ouvre et se ferme.

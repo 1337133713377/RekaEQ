@@ -133,8 +133,8 @@ public:
     }
     int latency() const { return limiter_.latency(); }
 
-    // voiceDb : niveau de la voix pendant ce bloc, ou `voice` par échantillon s'il est donné.
-    void process(float* left, float* right, int count, const MusicParams& p, float voiceDb, const float* voice = nullptr) {
+    // voiceDb : niveau de la voix pendant ce bloc.
+    void process(float* left, float* right, int count, const MusicParams& p, float voiceDb) {
         const float in = toGain(p.inputDb), out = toGain(p.outputDb), ceiling = toGain(p.ceilingDb);
         const float range = p.duckOn ? p.duckDb : 0.0f;
         if (fresh_) {
@@ -170,7 +170,7 @@ public:
             l *= g1;
             r *= g1;
             enhance(l, r, p, i % 32 == 0);
-            duck_ = ducker_.next(voice != nullptr ? std::max(voice[i], voiceDb) : voiceDb);
+            duck_ = ducker_.next(voiceDb);
             l = carve_.process(0, l);
             r = carve_.process(1, r);
             const float reduction = duck_ * duckRange_.next(range);

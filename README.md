@@ -2,15 +2,14 @@
 
 # REKA Plugins
 
-Quatre VST3 pour [REKA](https://github.com/1337133713377/reka) : un micro propre sur Discord, et de la musique dedans qui
+Trois VST3 pour [REKA](https://github.com/1337133713377/reka) : un micro propre sur Discord, et de la musique dedans qui
 s'efface toute seule quand tu parles.
 
 | Plugin | À poser sur | Ce qu'il fait |
 | --- | --- | --- |
 | **REKA Voice** | ton micro | Anti-bruit, porte, dé-esseur, puis une vraie chaîne **radio FM** |
 | **REKA EQ** | n'importe quelle entrée | Égaliseur à huit bandes **dynamiques**, milieu / côtés, pentes jusqu'à 48 dB par octave |
-| **REKA Music** | l'entrée de Spotify, du navigateur… | **Son XXL** (basses, clarté, densité), et baisse sous ta voix |
-| **REKA Deck** | ton micro, ou une entrée libre | Lit tes fichiers audio dans le micro, en fondu enchaîné, avec six jingles |
+| **REKA Music** | l'entrée d'Apple Music, de Spotify, du navigateur… | **Son XXL** (basses, clarté, densité), et baisse sous ta voix |
 
 ![REKA Voice](docs/images/reka-voice.png)
 
@@ -24,29 +23,17 @@ L'installateur n'est pas signé : si Windows prévient, clique sur **Information
 
 ## Mettre de la musique dans ton micro
 
-### Avec Spotify, YouTube ou un jeu
-
 1. Sur l'entrée **Microphone** : ajoute **REKA Voice**, clique sur **Régler sur ma voix** et parle dix secondes, avec des pauses.
-2. Sur l'entrée **Musique** (celle où arrive Spotify) : ajoute **REKA Music**. La pastille devient verte : il reçoit ta voix.
+2. Sur l'entrée **Musique** (celle où arrive Apple Music ou Spotify) : ajoute **REKA Music**. La pastille devient verte : il reçoit ta voix.
 3. Toujours sur **Musique**, allume l'envoi **Discord**, en plus de **Monitor** pour l'entendre toi-même.
 
 Parle : la musique baisse, puis remonte quand tu te tais.
 
 ![REKA Music](docs/images/reka-music.png)
 
-### Avec tes fichiers
-
-Pose **REKA Deck** sur une entrée libre, allume ses envois **Monitor** et **Discord**, et glisse tes musiques dedans. Tu peux aussi
-le mettre sur le micro, **après** REKA Voice : c'est plus simple, mais pour entendre la musique tu dois alors t'entendre parler.
-
-Il lit WAV, AIFF, FLAC, OGG, Opus et MP3, plus les formats de Windows (WMA, M4A). À l'ouverture de REKA, il est toujours en
-pause : rien ne part dans le micro sans que tu appuies sur lecture.
-
-![REKA Deck](docs/images/reka-deck.png)
-
 ### Le lien voix
 
-REKA Voice annonce le niveau de ta voix sur un **lien**, que REKA Music et REKA Deck écoutent. Tout est sur le **Lien 1** au départ.
+REKA Voice annonce le niveau de ta voix sur un **lien**, que REKA Music écoute. Tout est sur le **Lien 1** au départ.
 Les trois autres servent si tu as plusieurs micros et que chacun doit baisser une musique différente.
 
 ## Régler Discord
@@ -71,7 +58,7 @@ ventilateur allumé et musique coupée. Choisis d'abord ton style (« Radio FM �
 
 ## Le son XXL et la voix radio
 
-**Son XXL** (REKA Music et REKA Deck) :
+**Son XXL** (REKA Music) :
 
 - **Basses** renforce le grave profond ; **Rondeur** ajoute ses harmoniques, qui s'entendent même sur un téléphone ou de petits
   écouteurs, là où le grave profond disparaît ;
@@ -89,13 +76,6 @@ Les quatre barres montrent ce que fait la densité, bande par bande. Glisse une 
 
 La **porte** réglée sur « Voix seulement » reconnaît la parole : un clavier ou une chaise ne l'ouvrent pas, même forts. Elle a besoin
 de l'anti-bruit. L'**anti-pop** retient le souffle des « P » et des « B ».
-
-## REKA Deck : enchaînements et jingles
-
-- **Enchaîner** : durée du fondu entre deux morceaux, de 0 à 12 secondes.
-- Le volume de chaque morceau est mesuré avant de jouer : ils démarrent tous au même niveau.
-- **Jingles** : clique sur une case vide pour choisir un son, ou glisse un fichier dessus. Un clic le lance ou l'arrête, et la musique
-  baisse comme quand tu parles.
 
 ## Aller plus loin
 

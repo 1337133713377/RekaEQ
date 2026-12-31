@@ -1,5 +1,4 @@
 // Les plugins comme un hôte les voit : son, sauvegarde, lecteur, et une capture de chaque fenêtre.
-#include "plugins/Deck.h"
 #include "plugins/Eq.h"
 #include "plugins/Music.h"
 #include "plugins/Voice.h"
@@ -72,20 +71,6 @@ static float run(reka::RekaProcessor& p, double seconds, float level, double fre
         }
     }
     return static_cast<float>(10.0 * std::log10(sum / std::max(1, counted) + 1e-20));
-}
-
-static File tone(const File& folder, const String& name, double fileRate, double seconds, float level) {
-    const auto file = folder.getChildFile(name);
-    file.deleteFile();
-    WavAudioFormat wav;
-    std::unique_ptr<OutputStream> stream = file.createOutputStream();
-    auto writer = wav.createWriterFor(stream, AudioFormatWriterOptions{}.withSampleRate(fileRate).withNumChannels(2).withBitsPerSample(24));
-    AudioBuffer<float> data(2, static_cast<int>(fileRate * seconds));
-    for (int i = 0; i < data.getNumSamples(); ++i)
-        for (int ch = 0; ch < 2; ++ch)
-            data.setSample(ch, i, level * static_cast<float>(std::sin(MathConstants<double>::twoPi * 1000.0 * i / fileRate)));
-    writer->writeFromAudioSampleBuffer(data, 0, data.getNumSamples());
-    return file;
 }
 
 template <typename P>
@@ -188,66 +173,6 @@ static void duckingAcrossPlugins() {
     CHECK(std::abs(before - after) < 0.5f);
 }
 
-static void deckPlaysFiles(const File& folder) {
-    std::printf("REKA Deck : lecture\n");
-    const auto a = tone(folder, "Morceau A.wav", 44100, 2.0, 0.1f), b = tone(folder, "Morceau B.wav", 48000, 2.0, 0.1f);
-    reka::DeckProcessor deck;
-    deck.prepareToPlay(rate, block);
-    set(deck, "level_on", 0);
-    set(deck, "enhance_on", 0);
-    set(deck, "link", 3); // les tests précédents viennent de parler sur le lien 1
-    set(deck, "loop", 0);
-    deck.player.add({a.getFullPathName(), b.getFullPathName(), folder.getChildFile("absent.mp3").getFullPathName()});
-    CHECK(deck.player.files().size() == 2);
-    CHECK(run(deck, 0.2, 0.0f) < -100.0f); // rien ne part dans le micro sans qu'on appuie sur lecture
-
-    deck.player.setPlaying(true);
-    float level = -200;
-    int gaps = 0;
-    for (int i = 0; i < 100; ++i) {
-        level = run(deck, 0.01, 0.0f);
-        if (i > 20 && std::abs(level + 23.0f) > 0.6f) std::printf("  bloc %d : %.2f dB, position %.3f\n", i, static_cast<double>(level), deck.player.position()), ++gaps;
-        Thread::sleep(3);
-    }
-    CHECK(gaps == 0);
-    CHECK(std::abs(level + 23.0f) < 0.6f); // 44,1 kHz lu à 48 kHz, au bon niveau
-    CHECK(std::abs(deck.player.position() - 1.0) < 0.25);
-
-    // La voix de la même strip baisse la musique et passe par-dessus.
-    CHECK(run(deck, 0.3, 0.2f) > -18.0f);
-    CHECK(deck.duck.duckDb.load() > 12.0f);
-    set(deck, "crossfade", 0);
-
-    // Morceau suivant tout seul, puis arrêt à la fin de la liste.
-    for (int i = 0; i < 90 && deck.player.current() == 0; ++i) {
-        run(deck, 0.02, 0.0f);
-        pump(8);
-    }
-    CHECK(deck.player.current() == 1);
-    CHECK(deck.player.isPlaying());
-    for (int i = 0; i < 200 && deck.player.isPlaying(); ++i) {
-        run(deck, 0.02, 0.0f);
-        pump(8);
-    }
-    CHECK(!deck.player.isPlaying());
-
-    // La liste revient avec le projet, en pause.
-    deck.player.play(1);
-    MemoryBlock state;
-    deck.getStateInformation(state);
-    reka::DeckProcessor copy;
-    copy.prepareToPlay(rate, block);
-    copy.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
-    MemoryBlock again;
-    copy.getStateInformation(again); // un hôte peut relire l'état avant que l'interface ait chargé la liste
-    pump(120);
-    CHECK(copy.player.files() == deck.player.files());
-    CHECK(copy.player.current() == 1);
-    CHECK(!copy.player.isPlaying());
-    const auto xml = AudioProcessor::getXmlFromBinary(again.getData(), static_cast<int>(again.getSize()));
-    CHECK(xml != nullptr && xml->toString().contains("Morceau A"));
-}
-
 static void calibrationListens() {
     std::printf("Regler sur ma voix\n");
     reka::VoiceProcessor voice;
@@ -285,58 +210,6 @@ static void calibrationListens() {
     while (voice.calibrationProgress() < 1.0f) voice.processBlock(buffer, midi);
     CHECK(voice.finishCalibration().problem != reka::dsp::Calibration::Problem::None);
     CHECK(voice.value("gate") == gate);
-}
-
-// Trois morceaux de volumes très différents s'enchaînent en fondu : jamais de trou, jamais de bosse. Puis un jingle.
-static void deckBlendsTracks(const File& folder) {
-    std::printf("REKA Deck : enchainement et jingles\n");
-    StringArray files;
-    for (const auto& [name, level] : {std::pair{"Fort.wav", 0.7f}, {"Faible.wav", 0.05f}, {"Moyen.wav", 0.25f}}) files.add(tone(folder, name, 44100, 3.0, level).getFullPathName());
-    reka::DeckProcessor deck;
-    deck.prepareToPlay(rate, block);
-    set(deck, "enhance_on", 0);
-    set(deck, "link", 3);
-    set(deck, "target", -18);
-    set(deck, "crossfade", 0.8f);
-    set(deck, "width", 100);
-    deck.player.add(files);
-    deck.player.setPlaying(true);
-    float low = 100, high = -200;
-    int changes = 0, last = 0;
-    for (int i = 0; i < 700; ++i) {
-        const float level = run(deck, 0.01, 0.0f);
-        if (i > 30) low = std::min(low, level), high = std::max(high, level);
-        if (deck.player.current() != last) last = deck.player.current(), ++changes;
-        pump(5);
-    }
-    std::printf("  %d changements, niveau de %.1f a %.1f dB\n", changes, static_cast<double>(low), static_cast<double>(high));
-    CHECK(changes >= 2);
-    CHECK(high - low < 5.0f); // deux sinus identiques s'ajoutent en phase au milieu du fondu : +3 dB au pire
-    CHECK(low > -24.0f);
-
-    deck.player.setPlaying(false);
-    run(deck, 0.1, 0.0f);
-    CHECK(run(deck, 0.1, 0.0f) < -80.0f);
-    CHECK(deck.jingles.load(2, File(files[1])));
-    CHECK(!deck.jingles.load(1, folder.getChildFile("absent.wav")));
-    deck.jingles.trigger(2);
-    const float jingle = run(deck, 0.5, 0.0f);
-    CHECK(jingle > -24.0f && jingle < -14.0f); // enregistré très bas, il sort au volume normal
-    deck.jingles.trigger(2);                   // encore un clic : arrêt
-    run(deck, 0.1, 0.0f);
-    CHECK(run(deck, 0.1, 0.0f) < -80.0f);
-    CHECK(deck.jingles.progress(2) == 0.0f);
-
-    MemoryBlock state;
-    deck.getStateInformation(state);
-    reka::DeckProcessor copy;
-    copy.prepareToPlay(44100, block);
-    copy.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
-    pump(500);
-    CHECK(copy.jingles.file(2) == files[1]);
-    CHECK(copy.jingles.file(0).isEmpty());
-    copy.jingles.trigger(2);
-    CHECK(run(copy, 0.3, 0.0f) > -24.0f);
 }
 
 // Un vrai thread audio joue pendant que l'interface change tout, comme chez l'hôte.
@@ -415,10 +288,7 @@ int main(int argc, char** argv) {
     common<reka::VoiceProcessor>("REKA Voice");
     common<reka::EqProcessor>("REKA EQ");
     common<reka::MusicProcessor>("REKA Music");
-    common<reka::DeckProcessor>("REKA Deck");
     duckingAcrossPlugins();
-    deckPlaysFiles(folder);
-    deckBlendsTracks(folder);
     calibrationListens();
     stress<reka::VoiceProcessor>("REKA Voice", [](auto& p, Random& random) {
         if (random.nextInt(12) == 0) p.startCalibration();
@@ -426,20 +296,6 @@ int main(int argc, char** argv) {
     });
     stress<reka::EqProcessor>("REKA EQ", [](auto&, Random&) {});
     stress<reka::MusicProcessor>("REKA Music", [](auto&, Random&) {});
-    const StringArray songs{tone(folder, "Un.wav", 44100, 1.5, 0.3f).getFullPathName(), tone(folder, "Deux.wav", 48000, 1.2, 0.1f).getFullPathName()};
-    stress<reka::DeckProcessor>("REKA Deck", [&](auto& p, Random& random) {
-        switch (random.nextInt(9)) {
-        case 0: p.player.add(songs); break;
-        case 1: p.player.setPlaying(true); break;
-        case 2: p.player.next(random.nextBool() ? 1 : -1); break;
-        case 3: p.player.seek(random.nextDouble()); break;
-        case 4: p.player.remove(0); break;
-        case 5: p.jingles.load(random.nextInt(6), File(songs[random.nextInt(2)])); break;
-        case 6: p.jingles.trigger(random.nextInt(6)); break;
-        case 7: p.jingles.clear(random.nextInt(6)); break;
-        default: break;
-        }
-    });
     presets.deleteRecursively();
 
     if (argc > 2) {
@@ -487,17 +343,6 @@ int main(int argc, char** argv) {
                                       link.publish(0, talking(i) ? -22.0f + 6.0f * random.nextFloat() : -90.0f);
                                       feed(p, 0.5f);
                                   });
-    capture<reka::DeckProcessor>(folder, "reka-deck",
-                                 [&](auto& p) {
-                                     for (const char* name : {"Neons de minuit.wav", "Route de nuit.wav", "Derniere station.wav"}) p.player.add({tone(folder, name, 44100, 30, 0.1f).getFullPathName()});
-                                     p.player.play(0);
-                                     p.jingles.load(0, tone(folder, "Generique.wav", 44100, 20, 0.1f));
-                                     p.jingles.load(1, tone(folder, "Applaudissements.wav", 44100, 5, 0.1f));
-                                     p.jingles.trigger(0);
-                                 },
-                                 [&](auto& p, int i) { feed(p, talking(i) ? 0.3f : 0.0002f); });
-    for (const auto& wav : folder.findChildFiles(File::findFiles, false, "*.wav")) wav.deleteFile();
-
     std::printf(failures == 0 ? "Tout passe.\n" : "%d echec(s).\n", failures);
     return failures == 0 ? 0 : 1;
 }

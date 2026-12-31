@@ -31,9 +31,13 @@ CloseApplications=yes
 [Languages]
 Name: "fr"; MessagesFile: "compiler:Languages\French.isl"
 
+; REKA Deck a été retiré du bundle : une mise à jour l'enlève aussi.
+[InstallDelete]
+Type: filesandordirs; Name: "{commoncf64}\VST3\REKA Deck.vst3"
+
 [Files]
 Source: "{#Bundle}\*"; DestDir: "{commoncf64}\VST3"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\LICENCES-TIERCES.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Messages]
-fr.FinishedLabelNoIcons=Les quatre plugins sont installés. Relance REKA : ils apparaissent dans la liste « + » de chaque entrée.
+fr.FinishedLabelNoIcons=Les trois plugins sont installés. Relance REKA : ils apparaissent dans la liste « + » de chaque entrée.

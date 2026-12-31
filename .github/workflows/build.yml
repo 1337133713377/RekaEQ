@@ -62,7 +62,7 @@ jobs:
       - name: Les plugins se chargent sans les composants Visual C++
         run: |
           $modules = Get-ChildItem build/bundle -Recurse -File -Filter *.vst3
-          if ($modules.Count -ne 4) { throw "$($modules.Count) plugins au lieu de 4" }
+          if ($modules.Count -ne 3) { throw "$($modules.Count) plugins au lieu de 3" }
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
           $dumpbin = (Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe")[-1].FullName
           foreach ($module in $modules) {
@@ -82,7 +82,7 @@ jobs:
           Start-Process sortie\REKA-Plugins-Installation.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
           curl.exe -sSfL -o pluginval.zip "$env:PLUGINVAL/pluginval_Windows.zip"
           Expand-Archive pluginval.zip .
-          foreach ($name in 'REKA Voice', 'REKA EQ', 'REKA Music', 'REKA Deck') {
+          foreach ($name in 'REKA Voice', 'REKA EQ', 'REKA Music') {
             $plugin = "$env:CommonProgramFiles\VST3\$name.vst3"
             if (-not (Test-Path $plugin)) { throw "$name absent" }
             $run = Start-Process .\pluginval.exe -ArgumentList '--strictness-level', '10', '--validate-in-process', '--validate', "`"$plugin`"" -Wait -PassThru -NoNewWindow

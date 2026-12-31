@@ -1,4 +1,4 @@
-// Ce que REKA Music et REKA Deck ont en commun : les réglages de la musique et le graphique de la baisse.
+// Les réglages de REKA Music et le graphique de la baisse sous la voix.
 #pragma once
 
 #include "common/Ui.h"
@@ -9,7 +9,7 @@ namespace reka {
 void addMusicParameters(Layout&, float defaultDuckDb);
 dsp::MusicParams readMusicParameters(const RekaProcessor&);
 
-// Section « Son XXL », la même dans les deux plugins.
+// Section « Son XXL ».
 ui::BandBars* setUpEnhancer(ui::Panel&, RekaProcessor&);
 
 // Niveaux partagés entre le thread audio et l'interface.
