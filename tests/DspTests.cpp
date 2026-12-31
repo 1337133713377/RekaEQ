@@ -4,6 +4,7 @@
 #include "dsp/VoiceChain.h"
 #include "link/VoiceLink.h"
 
+#include <chrono>
 #include <cstdio>
 #include <functional>
 #include <random>
