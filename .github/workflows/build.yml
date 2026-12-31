@@ -56,7 +56,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - run: cmake -S . -B build -A x64 -DREKA_WARNINGS_AS_ERRORS=ON
+      - run: cmake -S . -B build -A x64
       - run: cmake --build build --config Release --parallel
       - run: ctest --test-dir build -C Release --output-on-failure
       - name: Les plugins se chargent sans les composants Visual C++

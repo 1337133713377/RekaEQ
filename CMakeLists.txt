@@ -38,16 +38,19 @@ else()
 endif()
 
 # --- Traitement du son et lien voix : aucune dépendance à JUCE ---------------------------------------------------
-add_library(reka_warnings INTERFACE)
+# Fichier par fichier : JUCE compile ses modules dans nos cibles, et ses avertissements ne sont pas les nôtres.
 if(MSVC)
-    target_compile_options(reka_warnings INTERFACE /W4 /utf-8 $<$<BOOL:${REKA_WARNINGS_AS_ERRORS}>:/WX>)
+    set(reka_warnings /W4 $<$<BOOL:${REKA_WARNINGS_AS_ERRORS}>:/WX>)
+    add_compile_options($<$<COMPILE_LANGUAGE:CXX>:/utf-8>)
 else()
-    target_compile_options(reka_warnings INTERFACE -Wall -Wextra -Wshadow $<$<BOOL:${REKA_WARNINGS_AS_ERRORS}>:-Werror>)
+    set(reka_warnings -Wall -Wextra -Wshadow $<$<BOOL:${REKA_WARNINGS_AS_ERRORS}>:-Werror>)
 endif()
+file(GLOB_RECURSE reka_sources CONFIGURE_DEPENDS src/*.cpp tests/*.cpp)
+set_source_files_properties(${reka_sources} PROPERTIES COMPILE_OPTIONS "${reka_warnings}")
 
 add_library(reka_dsp STATIC src/dsp/NoiseReducer.cpp src/link/VoiceLink.cpp)
 target_include_directories(reka_dsp PUBLIC src)
-target_link_libraries(reka_dsp PUBLIC rnnoise PRIVATE reka_warnings)
+target_link_libraries(reka_dsp PUBLIC rnnoise)
 if(UNIX)
     target_link_libraries(reka_dsp PUBLIC rt)
 endif()
@@ -79,7 +82,7 @@ function(reka_plugin target name code description)
         VST3_CATEGORIES Fx ${ARGN})
     target_compile_definitions(${target} PUBLIC ${reka_definitions})
     target_link_libraries(${target}
-        PRIVATE reka_dsp reka_assets ${reka_modules} juce::juce_audio_plugin_client reka_warnings
+        PRIVATE reka_dsp reka_assets ${reka_modules} juce::juce_audio_plugin_client
         PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags)
     target_sources(${target} PRIVATE src/common/RekaProcessor.cpp src/common/Ui.cpp)
 endfunction()
@@ -107,7 +110,7 @@ add_dependencies(reka_bundle RekaVoice_VST3 RekaEq_VST3 RekaMusic_VST3 RekaDeck_
 if(REKA_BUILD_TESTS)
     enable_testing()
     add_executable(reka_dsp_tests tests/DspTests.cpp)
-    target_link_libraries(reka_dsp_tests PRIVATE reka_dsp Threads::Threads reka_warnings)
+    target_link_libraries(reka_dsp_tests PRIVATE reka_dsp Threads::Threads)
     add_test(NAME dsp COMMAND reka_dsp_tests)
 
     juce_add_gui_app(reka_plugin_tests PRODUCT_NAME reka_plugin_tests)
@@ -116,6 +119,6 @@ if(REKA_BUILD_TESTS)
         src/common/RekaProcessor.cpp src/common/Ui.cpp src/plugins/Voice.cpp src/plugins/Eq.cpp src/plugins/Music.cpp
         src/plugins/MusicShared.cpp src/plugins/Deck.cpp src/plugins/Player.cpp)
     target_compile_definitions(reka_plugin_tests PRIVATE ${reka_definitions})
-    target_link_libraries(reka_plugin_tests PRIVATE reka_dsp reka_assets ${reka_modules} juce::juce_recommended_config_flags reka_warnings)
+    target_link_libraries(reka_plugin_tests PRIVATE reka_dsp reka_assets ${reka_modules} juce::juce_recommended_config_flags)
     add_test(NAME plugins COMMAND reka_plugin_tests "${CMAKE_BINARY_DIR}/captures")
 endif()
