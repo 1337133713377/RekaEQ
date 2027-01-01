@@ -10,27 +10,31 @@ Discord la coupe ou la déforme. Fait pour aller avec [REKA Voice et REKA Music]
 
 ## Ce que ça change
 
+Mesuré sur le vrai moteur de Discord, avec une musique en stéréo dans le micro et **tous les traitements coupés dans les réglages** :
+
 | | Discord normal | Avec cet ajout |
 | --- | --- | --- |
-| Canaux | mono | stéréo |
+| Stéréo | aucune : mono | intacte, gauche et droite séparées |
+| Basses | plus rien sous 80 Hz (-42 dB à 60 Hz) | intactes dès 20 Hz |
+| Aigus | creux de 6 dB à 8 kHz | intacts jusqu'à 18 kHz |
 | Débit | celui du salon | 510 kb/s, le maximum d'Opus |
 | Mode d'Opus | voix | musique |
+| Écart moyen avec la musique d'origine | 4,4 dB | 0,03 dB |
 | Musique sans parler | souvent coupée par la détection de voix | passe toujours |
-| Krisp, écho, bruit, gain automatique | allumés au démarrage, puis selon tes réglages | coupés dès le démarrage et avant chaque appel : un seul suffit à repasser en mono |
-| Correction d'erreurs et pauses d'envoi | allumées selon les cas | coupées : elles abîment la musique |
 
-Écart moyen entre la musique de départ et ce qui est reçu, simulé avec Opus sur trois morceaux et un mélange voix et musique :
+0,03 dB, c'est ce que perd Opus à lui seul : il n'y a plus rien à gagner entre ton micro et tes amis.
 
-| Pertes réseau | Discord normal | 192 kb/s | 510 kb/s |
-| --- | --- | --- | --- |
-| 0 % | 2,64 dB | 0,23 dB | 0,02 dB |
-| 5 % | 2,77 dB | 0,63 dB | 0,47 dB |
-| 12 % | 3,51 dB | 1,40 dB | 1,28 dB |
+## Comment ça marche
 
-À 510 kb/s, la largeur de la stéréo ne change pas (écart de 0,00 dB) et la gauche ne fuit pas dans la droite. À 192 kb/s, elle perd au
-plus 0,2 dB. En mono, elle disparaît.
+- **Le moteur** (`discord_voice.node`) traite toujours le micro, même quand tout est coupé : filtre des basses, découpage en bandes,
+  passage en mono. Il sait pourtant s'en passer pour le son du partage d'écran. L'installateur fait prendre ce chemin au micro : deux octets
+  changés par endroit, un ou deux endroits selon la version.
+- **Les options** (`reka-envoi.js`) : stéréo, 510 kb/s, pas de correction d'erreurs ni de pauses, pas de plafond. Discord peut les changer en
+  plein appel : elles sont remises à chaque fois.
+- **Les pertes réseau** sont annoncées à Opus, qui s'y prépare : environ 40 % de dégâts en moins quand des paquets se perdent.
 
-Ces chiffres viennent d'une simulation, et les essais d'un faux moteur. Seul un vrai appel dit si tes amis reçoivent la stéréo.
+Versions du moteur reconnues : 1.0.9174, 9200, 9250, 9265, 9274 et 9275, ainsi que des moteurs déjà modifiés à partir de la 9174. Une version
+inconnue n'est pas changée, et l'installateur le dit.
 
 ## Installer
 
@@ -43,8 +47,8 @@ $d = "$env:TEMP\reka-discord"; New-Item -ItemType Directory -Force $d | Out-Null
 
 3. Relance Discord.
 
-L'installateur ajoute une ligne à la fin de `index.js`, garde l'original à côté (`index.js.avant-reka`) et ne touche à rien d'autre.
-Recommence après une mise à jour de Discord.
+L'installateur change `index.js` (une ligne) et `discord_voice.node` (deux à quatre octets), et garde les deux originaux à côté
+(`.avant-reka`). La signature de Discord sur le moteur n'est alors plus valable. Recommence après une mise à jour de Discord.
 
 **Pour revenir en arrière**, Discord fermé :
 
@@ -83,6 +87,8 @@ gauche**, un bip **à droite**, puis un son grave et un son très grave (40 Hz).
 - **Porte un casque** : sans annulation d'écho, tes amis s'entendraient parler.
 - **Voix et musique ensemble** ne doivent pas dépasser le maximum : garde « Baisse sous la voix » allumé dans REKA Music, ou mets le
   **Plafond** à -6 dB dans REKA Voice et REKA Music.
+- **Krisp, l'annulation d'écho, la réduction de bruit et le gain automatique de Discord ne font plus rien** sur ton micro. C'est REKA Voice
+  qui s'en occupe.
 - Si une version de Discord est trop différente, l'ajout se met de côté et Discord marche comme d'habitude.
 
 ## Essais
@@ -93,3 +99,6 @@ pwsh discord_voice/tests/essai-installation.ps1
 ```
 
 `tests/faux-module` imite la forme du module pour les essais. Il est écrit pour ce dépôt.
+
+`tests/vrai-moteur` mesure le vrai moteur Windows, avant et après l'installateur. Il le prend chez Discord le temps de l'essai, et passe
+l'appel avec un serveur simulé sur la machine : rien ne part sur Internet, et aucun compte n'est utilisé.

@@ -45,6 +45,15 @@ jobs:
       - name: Electron et decodeur Opus
         working-directory: discord_voice/tests/vrai-moteur
         run: npm install --no-save --no-package-lock electron@37.2.0 opus-decoder@0.7.12
+      - name: Composants actifs seulement apres un redemarrage
+        working-directory: discord_voice/tests/vrai-moteur
+        shell: powershell
+        run: |
+          foreach ($dll in 'qwave.dll', 'mf.dll', 'mfplat.dll', 'mfreadwrite.dll', 'msdmo.dll', 'dxva2.dll', 'evr.dll') {
+            if (Test-Path "$env:windir\System32\$dll") { "$dll : present"; continue }
+            $source = Get-ChildItem "$env:windir\WinSxS\amd64_*" -Directory | ForEach-Object { Join-Path $_.FullName $dll } | Where-Object { Test-Path $_ } | Select-Object -Last 1
+            if ($source) { Copy-Item $source node_modules\electron\dist; "$dll : copie de $source" } else { "$dll : absent" }
+          }
       - name: Mesure avant et apres
         working-directory: discord_voice/tests/vrai-moteur
         shell: pwsh
