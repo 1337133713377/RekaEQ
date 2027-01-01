@@ -65,10 +65,12 @@ function ameliorerConnexion(options) {
 
 // Options generales. Un seul de ces traitements suffit a faire passer le micro en mono. Avec un moteur modifie, ils
 // peuvent aussi faire planter Discord : ils restent toujours coupes.
+const TRAITEMENTS = ['echoCancellation', 'noiseSuppression', 'automaticGainControl', 'noiseCancellation'];
+
 function ameliorerMoteur(options) {
   if (!estObjet(options)) return options;
   const sortie = {...options};
-  for (const cle of ['echoCancellation', 'noiseSuppression', 'automaticGainControl', 'noiseCancellation']) {
+  for (const cle of TRAITEMENTS) {
     if (typeof sortie[cle] === 'boolean') sortie[cle] = false;
   }
   return sortie;
@@ -92,10 +94,27 @@ function brancher(moteur) {
     const Connexion = moteur.VoiceConnection;
     const generales = moteur.setTransportOptions;
     if (typeof Connexion !== 'function') throw new Error('VoiceConnection introuvable');
+
+    // Le moteur demarre avec l'echo, le bruit et le gain automatique allumes, donc en mono, jusqu'a ce qu'on lui dise le
+    // contraire. On le lui dit tout de suite, puis avant chaque appel, sans attendre Discord.
+    const garderLaStereo = () => {
+      if (typeof generales !== 'function') return;
+      try {
+        generales.call(moteur, Object.fromEntries(TRAITEMENTS.map((cle) => [cle, false])));
+      } catch (erreur) {
+        console.error('REKA : traitements non coupes', erreur);
+      }
+    };
+    garderLaStereo();
+
     // Deux niveaux. Devant index.js : s'il modifie les options, c'est notre copie qu'il touche, jamais l'objet de Discord.
     for (const nom of ['createVoiceConnectionWithOptions', 'createOwnStreamConnectionWithOptions']) {
       const creer = moteur[nom];
-      if (typeof creer === 'function') moteur[nom] = (...args) => emballer(creer.apply(moteur, args));
+      if (typeof creer !== 'function') continue;
+      moteur[nom] = (...args) => {
+        garderLaStereo();
+        return emballer(creer.apply(moteur, args.map(ameliorerConnexion))); // le debit peut deja etre fixe ici
+      };
     }
     // Derriere index.js, au plus pres du moteur : notre reglage passe en dernier.
     try {

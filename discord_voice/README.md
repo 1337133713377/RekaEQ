@@ -16,7 +16,7 @@ Discord la coupe ou la déforme. Fait pour aller avec [REKA Voice et REKA Music]
 | Débit | celui du salon | 510 kb/s, le maximum d'Opus |
 | Mode d'Opus | voix | musique |
 | Musique sans parler | souvent coupée par la détection de voix | passe toujours |
-| Krisp, écho, bruit, gain automatique | selon tes réglages | toujours coupés : un seul suffit à repasser en mono |
+| Krisp, écho, bruit, gain automatique | allumés au démarrage, puis selon tes réglages | coupés dès le démarrage et avant chaque appel : un seul suffit à repasser en mono |
 | Correction d'erreurs et pauses d'envoi | allumées selon les cas | coupées : elles abîment la musique |
 
 Écart moyen entre la musique de départ et ce qui est reçu, simulé avec Opus sur trois morceaux et un mélange voix et musique :
@@ -26,6 +26,9 @@ Discord la coupe ou la déforme. Fait pour aller avec [REKA Voice et REKA Music]
 | 0 % | 2,64 dB | 0,23 dB | 0,02 dB |
 | 5 % | 2,77 dB | 0,63 dB | 0,47 dB |
 | 12 % | 3,51 dB | 1,40 dB | 1,28 dB |
+
+À 510 kb/s, la largeur de la stéréo ne change pas (écart de 0,00 dB) et la gauche ne fuit pas dans la droite. À 192 kb/s, elle perd au
+plus 0,2 dB. En mono, elle disparaît.
 
 Ces chiffres viennent d'une simulation, et les essais d'un faux moteur. Seul un vrai appel dit si tes amis reçoivent la stéréo.
 
@@ -49,12 +52,27 @@ Recommence après une mise à jour de Discord.
 powershell -ExecutionPolicy Bypass -File "$env:TEMP\reka-discord\installer.ps1" -Retirer
 ```
 
+## Ton micro doit être en stéréo dans Windows
+
+Discord n'envoie jamais plus de canaux que le micro n'en a. S'il est en mono dans Windows, la stéréo est perdue avant d'arriver ici.
+L'installateur affiche donc tes micros et leur format. Pour le revoir plus tard :
+
+```powershell
+powershell -ExecutionPolicy Bypass -File "$env:TEMP\reka-discord\installer.ps1" -Verifier
+```
+
+Le micro choisi dans Discord (la sortie virtuelle de Voicemeeter) doit afficher **stereo, parfait**. Sinon : `Win+R`, `mmsys.cpl`, onglet
+**Enregistrement**, double-clic dessus, **Statistiques avancées**, **2 canaux, 48000 Hz**. Redémarre ensuite Discord. Ton vrai micro peut
+rester en mono : seul compte celui choisi dans Discord.
+
+Dans Voicemeeter, la tranche de la musique ne doit pas avoir le bouton **mono** allumé, ni la sortie qui va vers Discord.
+
 ## Vérifier avec un ami
 
 Joue [`test-stereo.flac`](test-stereo.flac) sur ton entrée musique, REKA Music éteint. Avec un casque, ton ami doit entendre un bip **à
 gauche**, un bip **à droite**, puis un son grave et un son très grave (40 Hz).
 
-- **Les bips sortent des deux côtés** : la stéréo ne passe pas. Vérifie que Discord a bien redémarré.
+- **Les bips sortent des deux côtés** : la stéréo ne passe pas. Vérifie le format du micro ci-dessus, puis que Discord a bien redémarré.
 - **Des coupures** : ouvre `reka-envoi.js`, à côté de `index.js`, et mets `debit` à `192000`.
 
 ## À savoir

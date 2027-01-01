@@ -45,16 +45,31 @@ const moteur = require(dossier);
 const reka = require('../reka-envoi.js');
 if (!process.argv[2]) { reka.brancher(moteur); reka.brancher(moteur); } // deux fois : sans effet la seconde
 
+// Ce que le vrai moteur a d'allume au demarrage, et qui suffit a le faire passer en mono.
+const COUPES = {echoCancellation: false, noiseSuppression: false, automaticGainControl: false, noiseCancellation: false};
+const auDemarrage = generales.splice(0);
+
 const discord = Object.freeze({
   audioEncoder: Object.freeze({type: 120, name: 'opus', freq: 48000, pacsize: 960, channels: 1, rate: 64000}),
   audioDecoders: [1], fec: true, packetLossRate: 0.3, encodingVoiceBitRate: 64000, callBitRate: 600000, inputMode: 1,
   inputModeOptions: Object.freeze({vadThreshold: -40, vadAutoThreshold: 3, vadUseKrisp: true, vadLeading: 5, vadTrailing: 25, pttReleaseDelay: 20}),
   streamParameters: Object.freeze([Object.freeze({type: 'audio', rid: '', maxBitrate: 64000}), Object.freeze({type: 'video', maxBitrate: 2500000})]),
 });
-const c = moteur.createVoiceConnectionWithOptions('1', {a: 2}, null);
+const figee = Object.freeze({a: 2, streamParameters: Object.freeze([Object.freeze({type: 'audio', maxBitrate: 64000})])});
+const c = moteur.createVoiceConnectionWithOptions('1', figee, null);
+const avantAppel = generales.splice(0);
 const dernier = () => recu[recu.length - 1];
 
 const essais = {
+  'traitements coupes des le demarrage, une seule fois': () => assert.deepStrictEqual(auDemarrage, [[COUPES]]),
+  'et de nouveau avant chaque appel': () => assert.deepStrictEqual(avantAppel, [[COUPES]]),
+  'moteur pas encore pret : aucun plantage': () => {
+    const e = console.error; console.error = () => {};
+    const pasPret = {VoiceConnection, setTransportOptions() { throw new Error('pas pret'); }, createVoiceConnectionWithOptions: () => new VoiceConnection('2')};
+    reka.brancher(pasPret);
+    assert.strictEqual(pasPret.createVoiceConnectionWithOptions().setSelfMute(true), true);
+    console.error = e;
+  },
   'les options figees de Discord passent': () => assert.strictEqual(c.setTransportOptions(discord), 'ok'),
   'encodeur accepte, en stereo, sans correction ni pause': () => assert.deepStrictEqual([refus, encodeur], [0, {stereo: true, fec: false, dtx: false}]),
   'debit au maximum, par les deux chemins': () => {
@@ -78,7 +93,7 @@ const essais = {
   },
   'les autres fonctions marchent': () => {
     assert.strictEqual(c.setSelfMute(true), true);
-    assert.deepStrictEqual(c.destroy(), ['1', {a: 2}, null]);
+    assert.deepStrictEqual(c.destroy(), ['1', {a: 2, streamParameters: [{type: 'audio', maxBitrate: 510000}]}, null]);
     if (c.absente) assert.strictEqual(c.absente(() => {}), undefined);
   },
   'valeurs vides sans plantage': () => { for (const v of [undefined, null, 3, 'a', []]) { c.setTransportOptions(v); moteur.setTransportOptions(v); } },

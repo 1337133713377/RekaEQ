@@ -43,6 +43,36 @@ Verifier "ancienne version remplacee a partir de l'original" ((Empreinte "$d/ind
 Lancer -Retirer
 Verifier 'retire : comme avant' (((Empreinte "$d/index.js") -eq $original) -and -not (Test-Path "$d/reka-envoi.js") -and -not (Test-Path "$d/index.js.avant-reka"))
 
+# Lecture du format des micros : de faux micros, dans le registre de l'utilisateur. Windows seulement.
+if (Test-Path 'HKCU:\Software') {
+    $registre = 'HKCU:\Software\reka-essai-' + [guid]::NewGuid().ToString('N')
+    function FauxMicro($nom, $etat, $canaux, $frequence) {
+        $cle = New-Item -Path "$registre\$nom\Properties" -Force
+        New-ItemProperty -Path "$registre\$nom" -Name 'DeviceState' -PropertyType DWord -Value $etat | Out-Null
+        $format = [BitConverter]::GetBytes([uint16]65534) + [BitConverter]::GetBytes([uint16]$canaux) + [BitConverter]::GetBytes([uint32]$frequence) + (New-Object byte[] 32)
+        [byte[]]$octets = @(65, 0, 0, 0, 1, 0, 0, 0, 40, 0, 0, 0) + $format
+        New-ItemProperty -Path $cle.PSPath -Name '{f19f064d-082c-4e27-bc73-6882a1bb8e4c},0' -PropertyType Binary -Value $octets | Out-Null
+        New-ItemProperty -Path $cle.PSPath -Name '{a45c254e-df1c-4efd-8020-67d146a850e0},2' -PropertyType String -Value $nom | Out-Null
+    }
+    try {
+        FauxMicro 'bon' 1 2 48000
+        FauxMicro 'lent' 268435457 2 44100
+        FauxMicro 'seul' 1 1 48000
+        FauxMicro 'large' 1 8 48000
+        FauxMicro 'debranche' 4 1 48000
+        $sortie = & $shell -NoProfile -ExecutionPolicy Bypass -File $script -Verifier -Micros $registre | Out-String
+        Write-Host $sortie
+        Verifier 'micro stereo reconnu' ($sortie -match 'bon .*2 canal.*parfait')
+        Verifier 'mauvaise frequence signalee' ($sortie -match 'lent .*44100 Hz -> stereo, mais')
+        Verifier 'micro mono signale' ($sortie -match 'seul .*MONO')
+        Verifier '8 canaux signales' ($sortie -match 'large .*a mettre sur 2')
+        Verifier 'micro debranche ignore' ($sortie -notmatch 'debranche')
+    } finally { Remove-Item -Path $registre -Recurse -Force }
+    $vrais = & $shell -NoProfile -ExecutionPolicy Bypass -File $script -Verifier | Out-String
+    Verifier 'lecture des vrais micros sans erreur' ($LASTEXITCODE -eq 0)
+    Write-Host "Vrais micros de cette machine : $vrais"
+}
+
 Remove-Item -Recurse -Force $base
 if ($echecs) { Write-Host "$echecs echec(s)."; exit 1 }
 Write-Host 'Tout passe.'
