@@ -41,12 +41,13 @@ function appeler(module, nom, ...options) {
   return JSON.parse(fs.readFileSync(sortie));
 }
 
-// Lien montant de 300 kb/s : pertes au debut, puis une fois le debit adapte.
+// Lien montant de 200 kb/s : pertes au debut, puis une fois le debit adapte. Sous Windows, la minuterie du faux micro peut tourner
+// au ralenti, et le moteur envoie alors moins que son debit : le lien doit rester bien en dessous.
 function lienLimite(module) {
-  const {pertes} = appeler(module, 'lien', '300');
+  const {pertes, recus} = appeler(module, 'lien', '200');
   const moyenne = (l) => (100 * l.reduce((s, p) => s + p, 0)) / l.length;
   const [debut, fin] = [moyenne(pertes.slice(0, 3)), moyenne(pertes.slice(-4))];
-  console.log(`lien de 300 kb/s : ${debut.toFixed(0)} % de pertes au debut, ${fin.toFixed(1)} % ensuite`);
+  console.log(`lien de 200 kb/s : ${debut.toFixed(0)} % de pertes au debut, ${fin.toFixed(1)} % ensuite (${Math.round(recus / pertes.length)} paquets par seconde)`);
   return {debut, fin};
 }
 

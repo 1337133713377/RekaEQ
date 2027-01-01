@@ -111,7 +111,7 @@ serveur.bind(0, '127.0.0.1', () => {
       moteur.setVoiceSampleRateCap?.(16000);
       connexion.setTransportOptions({encodingVoiceBitRate: 64000, fec: true});
     }, 1500);
-    setTimeout(() => { fs.writeFileSync(sortie, JSON.stringify({paquets, pertes})); process.exit(0); }, DUREE);
+    setTimeout(() => { fs.writeFileSync(sortie, JSON.stringify({paquets, pertes, recus: route.recus})); process.exit(0); }, DUREE);
   });
 });
 setTimeout(() => { console.error('pas de connexion'); process.exit(2); }, DUREE + 15000);
