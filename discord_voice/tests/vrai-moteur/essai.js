@@ -81,7 +81,9 @@ async function telecharger(version, empreinte) {
   installateur('-Retirer');
   const echecs = [];
   if (apres.debit < 500) echecs.push(`debit ${apres.debit} kb/s`);
-  for (const [f, n] of apres.garde) if (Math.abs(n) > 0.5) echecs.push(`${f} Hz a ${n.toFixed(1)} dB`);
+  // Le faux micro des anciennes versions est a 16 kHz : rien au-dessus de 8 kHz n'y entre. Un vrai micro est a 48 kHz.
+  const ancien = fs.readFileSync(path.join(module, 'index.js'), 'utf8').includes('useFileForFakeAudioCapture');
+  for (const [f, n] of apres.garde.filter(([f]) => !ancien || f < 7000)) if (Math.abs(n) > 0.5) echecs.push(`${f} Hz a ${n.toFixed(1)} dB`);
   if (apres.fuite > -50) echecs.push(`fuite ${apres.fuite.toFixed(1)} dB`);
   if (!fs.readFileSync(path.join(module, 'discord_voice.node')).equals(original)) echecs.push("moteur d'origine non remis");
   console.log(echecs.length ? `ECHEC : ${echecs.join(', ')}` : 'Tout passe.');
