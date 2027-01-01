@@ -38,7 +38,8 @@ async function mesurer(module, nom) {
   const sortie = path.join(travail, `${nom}.json`);
   ecrireMicro(micro);
   const electron = process.env.ELECTRON || process.execPath;
-  execFileSync(electron, [path.join(__dirname, 'appel.js'), module, micro, sortie], {stdio: 'inherit', env: {...process.env, ELECTRON_RUN_AS_NODE: '1'}, timeout: 60000});
+  const chemins = path.dirname(electron) + path.delimiter + process.env.PATH; // ffmpeg.dll est livre avec Electron
+  execFileSync(electron, [path.join(__dirname, 'appel.js'), module, micro, sortie], {stdio: 'inherit', env: {...process.env, ELECTRON_RUN_AS_NODE: '1', PATH: chemins}, timeout: 60000});
   const paquets = JSON.parse(fs.readFileSync(sortie)).map((p) => Buffer.from(p.son, 'base64'));
   const {OpusDecoder} = await import('opus-decoder');
   const opus = new OpusDecoder({channels: 2});

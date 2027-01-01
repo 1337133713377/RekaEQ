@@ -31,7 +31,7 @@ Mesuré sur le vrai moteur de Discord, avec une musique en stéréo dans le micr
   changés par endroit, un ou deux endroits selon la version.
 - **Les options** (`reka-envoi.js`) : stéréo, 510 kb/s, pas de correction d'erreurs ni de pauses, pas de plafond. Discord peut les changer en
   plein appel : elles sont remises à chaque fois.
-- **Les pertes réseau** sont annoncées à Opus, qui s'y prépare : environ 40 % de dégâts en moins quand des paquets se perdent.
+- **Les pertes réseau** sont annoncées à Opus, qui s'y prépare : 44 % de dégâts en moins quand 5 % des paquets se perdent, 34 % en moins à 12 %.
 
 Versions du moteur reconnues : 1.0.9174, 9200, 9250, 9265, 9274 et 9275, ainsi que des moteurs déjà modifiés à partir de la 9174. Une version
 inconnue n'est pas changée, et l'installateur le dit.
