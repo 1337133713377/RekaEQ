@@ -61,22 +61,23 @@ $latin = [Text.Encoding]::GetEncoding(28591) # un caractere par octet
 $regles = [Text.RegularExpressions.RegexOptions]'Singleline, CultureInvariant'
 $saut = '(?<saut>\x0F[\x84\x85]|\x90\xE9)'
 $passages = @(
-    # juste avant "si le son est muet depuis plus de 9 trames"
+    # juste avant "si le son est muet depuis plus de 9 trames" ; deux fois dans la meme fonction en 9190
     "[\x84\x85].$saut.{4}.{0,16}?\xE8.{4}\x84\xC0\x74.\x83(?:[\x78-\x7F].|[\xB8-\xBF].{4})\x09\x0F\x8F"
     # le meme, quand Krisp est allume (versions recentes)
-    "\x88\x48.[\x84\x85].$saut.{4}\x4C\x8D.\x34\x8B.\x34"
+    "\x88\x48.[\x84\x85].$saut.{4}\x4C\x8D.\x34\x8B.\x34",
+    # la forme des versions 9215 a 9235
+    "[\x84\x85].$saut.{4}\x48\x8D.\x34\x48\x89.\x24.\x8B.\x34\x89.\x24.[\xEB\xF6]"
 )
 
 # Rend 'corrige', 'deja' ou 'inconnu'. Un moteur inconnu n'est pas touche.
 function Corriger-Moteur($fichier) {
     $octets = [IO.File]::ReadAllBytes($fichier)
     $texte = $latin.GetString($octets)
-    $principal = [regex]::Matches($texte, $passages[0], $regles)
-    $second = [regex]::Matches($texte, $passages[1], $regles)
-    if ($principal.Count -ne 1 -or $second.Count -gt 1) { return 'inconnu' }
+    $trouves = @($passages | ForEach-Object { [regex]::Matches($texte, $_, $regles) } | ForEach-Object { $_.Groups['saut'].Index } | Sort-Object -Unique)
+    # Un ou deux, et dans la meme fonction. Autrement, c'est que le moteur a trop change.
+    if ($trouves.Count -lt 1 -or $trouves.Count -gt 2 -or $trouves[-1] - $trouves[0] -gt 1000) { return 'inconnu' }
     $change = $false
-    foreach ($trouve in @($principal) + @($second)) {
-        $position = $trouve.Groups['saut'].Index
+    foreach ($position in $trouves) {
         if ($octets[$position] -eq 0x90) { continue }
         $octets[$position] = 0x90
         $octets[$position + 1] = 0xE9

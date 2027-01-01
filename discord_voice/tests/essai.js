@@ -15,6 +15,21 @@ if (!process.env.ESSAI) {
 }
 
 const recu = [];
+const reseau = {packetsSent: 0, packetsLost: -1};
+// Les minuteries de reka-envoi.js sont declenchees a la main.
+const minuteries = new Set();
+global.setInterval = (f) => { const m = {f}; minuteries.add(m); return m; };
+global.clearInterval = (m) => minuteries.delete(m);
+// Un lien qui ne laisse passer que `capacite` bits par seconde, et perd en plus une part de paquets au hasard.
+function reseauSimule(auto, secondes, {capacite = Infinity, hasard = 0}) {
+  const debits = [];
+  for (let t = 0; t < secondes; t += 2) {
+    const perte = 1 - Math.min(1, capacite / (auto.actuel + 30000)) * (1 - hasard * (t % 4 ? 0.7 : 1.3));
+    auto.suivre(perte);
+    debits.push(auto.actuel);
+  }
+  return debits;
+}
 const generales = [];
 let encodeur = null;
 let refus = 0;
@@ -30,6 +45,7 @@ class VoiceConnection {
     return 'ok';
   }
   setSelfMute(m) { this.muet = m; return this.muet; }
+  getFilteredStats(filtre, callback) { assert(this instanceof VoiceConnection); callback(JSON.stringify({outbound: {audio: {...reseau}}})); }
   destroy() { return this.args; }
 }
 const plafonds = {};
@@ -72,6 +88,35 @@ const essais = {
     moteur.setVoiceChannelCountCap(1);
     moteur.setVoiceSampleRateCap(16000);
     assert.deepStrictEqual(plafonds, {canaux: 0, frequence: 0});
+  },
+  'debit auto : 510 kb/s tant que tout passe': () => assert(reseauSimule(new reka.DebitAuto(510000), 600, {}).every((d) => d === 510000)),
+  'debit auto : descend en 4 s si la connexion bouche, puis remonte': () => {
+    const auto = new reka.DebitAuto(510000);
+    assert(reseauSimule(auto, 4, {capacite: 300000}).pop() <= 256000);
+    const ensuite = reseauSimule(auto, 120, {capacite: 300000});
+    assert(ensuite.filter((d) => d > 270000).length < ensuite.length / 8, 'remonte trop souvent');
+    assert.strictEqual(reseauSimule(auto, 300, {}).pop(), 510000);
+  },
+  'debit auto : pertes au hasard, la qualite reste': () => {
+    for (const hasard of [0.05, 0.12]) {
+      const debits = reseauSimule(new reka.DebitAuto(510000), 300, {hasard});
+      assert(debits.filter((d) => d === 510000).length > 0.9 * debits.length, `${hasard} : ${debits}`);
+    }
+  },
+  'debit auto : branche sur la connexion, arrete avec elle': () => {
+    const avant = minuteries.size;
+    const appel = moteur.createVoiceConnectionWithOptions('9', {}, null);
+    appel.setTransportOptions({audioEncoder: {...discord.audioEncoder}});
+    appel.setTransportOptions({audioEncoder: {...discord.audioEncoder}});
+    assert.strictEqual(minuteries.size, avant + 1);
+    const tic = [...minuteries].pop().f;
+    tic(); // le serveur n'a encore rien dit
+    for (let i = 1; i <= 3; i++) { Object.assign(reseau, {packetsSent: 100 * i, packetsLost: 43 * i}); tic(); }
+    assert.strictEqual(dernier().encodingVoiceBitRate, 256000);
+    appel.setTransportOptions({encodingVoiceBitRate: 64000});
+    assert.strictEqual(dernier().encodingVoiceBitRate, 256000);
+    appel.destroy();
+    assert.strictEqual(minuteries.size, avant);
   },
   'moteur pas encore pret : aucun plantage': () => {
     const e = console.error; console.error = () => {};

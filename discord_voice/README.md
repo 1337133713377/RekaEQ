@@ -17,7 +17,7 @@ Mesuré sur le vrai moteur de Discord, avec une musique en stéréo dans le micr
 | Stéréo | aucune : mono | intacte, gauche et droite séparées |
 | Basses | plus rien sous 80 Hz (-42 dB à 60 Hz) | intactes dès 20 Hz |
 | Aigus | creux de 6 dB à 8 kHz | intacts jusqu'à 18 kHz |
-| Débit | celui du salon | 510 kb/s, le maximum d'Opus |
+| Débit | celui du salon | 510 kb/s, le maximum d'Opus, ou ce que ta connexion peut passer |
 | Mode d'Opus | voix | musique |
 | Écart moyen avec la musique d'origine | 4,4 dB | 0,03 dB |
 | Musique sans parler | souvent coupée par la détection de voix | passe toujours |
@@ -31,9 +31,12 @@ Mesuré sur le vrai moteur de Discord, avec une musique en stéréo dans le micr
   changés par endroit, un ou deux endroits selon la version.
 - **Les options** (`reka-envoi.js`) : stéréo, 510 kb/s, pas de correction d'erreurs ni de pauses, pas de plafond. Discord peut les changer en
   plein appel : elles sont remises à chaque fois.
+- **Le débit s'adapte à ta connexion.** Discord ne le fait pas pour la voix : sur une connexion qui ne monte qu'à 300 kb/s, 43 % du son se
+  perdait, sans fin. Ici, le débit descend en 4 secondes environ et plus rien ne se perd (écart avec la musique d'origine : 0,21 dB au lieu de
+  2,20). Il remonte dès que ça se libère. Si les pertes ne viennent pas du débit, comme sur un Wi-Fi brouillé, il reste au maximum.
 - **Les pertes réseau** sont annoncées à Opus, qui s'y prépare : 44 % de dégâts en moins quand 5 % des paquets se perdent, 34 % en moins à 12 %.
 
-Versions du moteur reconnues : 1.0.9174, 9200, 9250, 9265, 9274 et 9275, ainsi que des moteurs déjà modifiés à partir de la 9174. Une version
+Le moteur est reconnu dans les 16 versions essayées, de 1.0.9174 à 1.0.9275, et dans un moteur déjà modifié à partir de la 9174. Une version
 inconnue n'est pas changée, et l'installateur le dit.
 
 ## Installer
@@ -77,7 +80,7 @@ Joue [`test-stereo.flac`](test-stereo.flac) sur ton entrée musique, REKA Music 
 gauche**, un bip **à droite**, puis un son grave et un son très grave (40 Hz).
 
 - **Les bips sortent des deux côtés** : la stéréo ne passe pas. Vérifie le format du micro ci-dessus, puis que Discord a bien redémarré.
-- **Des coupures** : ouvre `reka-envoi.js`, à côté de `index.js`, et mets `debit` à `192000`.
+- **Des coupures qui durent** : ta connexion perd des paquets quel que soit le débit. Passe du Wi-Fi au câble si tu peux.
 
 ## À savoir
 

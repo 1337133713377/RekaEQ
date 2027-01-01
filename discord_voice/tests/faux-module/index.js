@@ -6,6 +6,7 @@ function bindConnectionInstance(instance) {
   return {
     destroy: () => instance.destroy(),
     setSelfMute: (mute) => instance.setSelfMute(mute),
+    getFilteredStats: (filter, callback) => instance.getFilteredStats(filter, callback),
     setTransportOptions: (options) => {
       if (process.env.MODULE_MODIFIE && options && options.audioEncoder) {
         Object.assign(options.audioEncoder, {channels: 2, rate: 48000, freq: 512000}); // modifie l'objet recu

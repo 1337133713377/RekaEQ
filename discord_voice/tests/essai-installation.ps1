@@ -20,7 +20,7 @@ $hasard = New-Object byte[] 300000
 (New-Object Random 7).NextBytes($hasard)
 $second = Octets '88 48 10 85 DB 0F 85 E1 01 00 00 4C 8D 6F 34 8B 47 34'
 $principal = Octets '85 DB 0F 85 65 01 00 00 4C 8D 6F 34 48 89 F9 E8 01 02 03 04 84 C0 74 0D 83 BE 80 02 00 00 09 0F 8F 39 01 00 00'
-[byte[]]$faux = $hasard + $second + $hasard + $principal + $hasard
+[byte[]]$faux = $hasard + $second + (New-Object byte[] 90) + $principal + $hasard
 foreach ($d in $dossiers) {
     New-Item -ItemType Directory -Force "$d/node_modules/autre" | Out-Null
     Copy-Item $modele "$d/index.js"

@@ -33,12 +33,25 @@ function niveau(canal, f) {
   return 20 * Math.log10((2 * Math.hypot(re, im)) / F / (3276 / 32768) + 1e-9);
 }
 
-async function mesurer(module, nom) {
+function appeler(module, nom, ...options) {
   const micro = path.join(travail, 'micro.wav');
   const sortie = path.join(travail, `${nom}.json`);
   ecrireMicro(micro);
-  execFileSync(process.env.NODE_ESSAI || process.execPath, [path.join(__dirname, 'appel.js'), module, micro, sortie], {stdio: 'inherit', timeout: 60000});
-  const paquets = JSON.parse(fs.readFileSync(sortie)).map((p) => Buffer.from(p.son, 'base64'));
+  execFileSync(process.env.NODE_ESSAI || process.execPath, [path.join(__dirname, 'appel.js'), module, micro, sortie, ...options], {stdio: 'inherit', timeout: 60000});
+  return JSON.parse(fs.readFileSync(sortie));
+}
+
+// Lien montant de 300 kb/s : pertes au debut, puis une fois le debit adapte.
+function lienLimite(module) {
+  const {pertes} = appeler(module, 'lien', '300');
+  const moyenne = (l) => (100 * l.reduce((s, p) => s + p, 0)) / l.length;
+  const [debut, fin] = [moyenne(pertes.slice(0, 3)), moyenne(pertes.slice(-4))];
+  console.log(`lien de 300 kb/s : ${debut.toFixed(0)} % de pertes au debut, ${fin.toFixed(1)} % ensuite`);
+  return {debut, fin};
+}
+
+async function mesurer(module, nom) {
+  const paquets = appeler(module, nom).paquets.map((p) => Buffer.from(p.son, 'base64'));
   const {OpusDecoder} = await import('opus-decoder');
   const opus = new OpusDecoder({channels: 2});
   await opus.ready;
@@ -69,7 +82,7 @@ async function telecharger(version, empreinte) {
 }
 
 (async () => {
-  if (process.argv[2] === '--dossier') { await mesurer(path.resolve(process.argv[3]), 'mesure'); return; }
+  if (process.argv[2] === '--dossier') { await mesurer(path.resolve(process.argv[3]), 'mesure'); lienLimite(path.resolve(process.argv[3])); return; }
   const module = await telecharger(process.argv[2], process.argv[3]);
   const installateur = (...options) =>
     execFileSync(process.env.POWERSHELL || 'powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, '..', '..', 'installer.ps1'), '-Base', path.join(travail, 'local'), ...options], {stdio: 'inherit'});
@@ -78,8 +91,10 @@ async function telecharger(version, empreinte) {
   await mesurer(module, 'avant');
   installateur();
   const apres = await mesurer(module, 'apres');
+  const lien = lienLimite(module);
   installateur('-Retirer');
   const echecs = [];
+  if (lien.debut < 20 || lien.fin > 3) echecs.push(`lien limite : ${lien.debut.toFixed(0)} puis ${lien.fin.toFixed(1)} % de pertes`);
   if (apres.debit < 500) echecs.push(`debit ${apres.debit} kb/s`);
   // Le faux micro des anciennes versions est a 16 kHz : rien au-dessus de 8 kHz n'y entre. Un vrai micro est a 48 kHz.
   const ancien = fs.readFileSync(path.join(module, 'index.js'), 'utf8').includes('useFileForFakeAudioCapture');
