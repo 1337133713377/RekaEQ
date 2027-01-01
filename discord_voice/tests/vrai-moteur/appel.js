@@ -1,5 +1,5 @@
 // Passe un appel vocal avec un vrai moteur de Discord, sans Discord : un faux serveur sur cette machine recoit les paquets.
-// Lance par essai.js, dans Electron en mode Node.   appel.js <dossier du module> <micro.wav> <sortie.json>
+// Lance par essai.js.   appel.js <dossier du module> <micro.wav> <sortie.json>
 'use strict';
 const crypto = require('crypto');
 const dgram = require('dgram');
@@ -13,23 +13,10 @@ const MODE = 'aead_aes256_gcm_rtpsize';
 const cle = crypto.randomBytes(32);
 const paquets = [];
 
-// Windows dit seulement « module introuvable ». On cherche lequel.
-function bibliothequesAbsentes(fichier) {
-  const noms = new Set(fs.readFileSync(fichier, 'latin1').match(/[\w.-]{3,40}\.dll(?=\0)/gi));
-  const dossiers = [path.dirname(fichier), path.join(process.env.SystemRoot || '', 'System32'), ...process.env.PATH.split(path.delimiter)];
-  const absentes = [...noms].filter((nom) => !/^(api|ext)-ms-/i.test(nom) && !dossiers.some((d) => fs.existsSync(path.join(d, nom))));
-  console.error('Bibliotheques absentes, utiles ou non :', absentes.join(' '));
-}
-
 // Le moteur lit le micro dans un fichier. Le nom de l'option depend de la version.
 const charger = Module._extensions['.node'];
 Module._extensions['.node'] = (module, fichier) => {
-  try {
-    charger(module, fichier);
-  } catch (erreur) {
-    bibliothequesAbsentes(fichier);
-    throw erreur;
-  }
+  charger(module, fichier);
   const moteur = module.exports;
   const initialiser = moteur.initialize;
   moteur.initialize = (options) =>

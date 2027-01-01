@@ -37,9 +37,7 @@ async function mesurer(module, nom) {
   const micro = path.join(travail, 'micro.wav');
   const sortie = path.join(travail, `${nom}.json`);
   ecrireMicro(micro);
-  const electron = process.env.ELECTRON || process.execPath;
-  const chemins = path.dirname(electron) + path.delimiter + process.env.PATH; // ffmpeg.dll est livre avec Electron
-  execFileSync(electron, [path.join(__dirname, 'appel.js'), module, micro, sortie], {stdio: 'inherit', env: {...process.env, ELECTRON_RUN_AS_NODE: '1', PATH: chemins}, timeout: 60000});
+  execFileSync(process.env.NODE_ESSAI || process.execPath, [path.join(__dirname, 'appel.js'), module, micro, sortie], {stdio: 'inherit', timeout: 60000});
   const paquets = JSON.parse(fs.readFileSync(sortie)).map((p) => Buffer.from(p.son, 'base64'));
   const {OpusDecoder} = await import('opus-decoder');
   const opus = new OpusDecoder({channels: 2});
@@ -75,6 +73,7 @@ async function telecharger(version, empreinte) {
   const module = await telecharger(process.argv[2], process.argv[3]);
   const installateur = (...options) =>
     execFileSync(process.env.POWERSHELL || 'powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, '..', '..', 'installer.ps1'), '-Base', path.join(travail, 'local'), ...options], {stdio: 'inherit'});
+  execFileSync('python', [path.join(__dirname, 'coquilles.py'), module], {stdio: 'inherit'});
   const original = fs.readFileSync(path.join(module, 'discord_voice.node'));
   await mesurer(module, 'avant');
   installateur();

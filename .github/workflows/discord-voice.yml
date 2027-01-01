@@ -39,15 +39,11 @@ jobs:
             empreinte: 26e6ef3094582c5c176640d0474d925bca0d5d5870b9b67d5fd15757c25be7c6
     steps:
       - uses: actions/checkout@v4
-      - name: Ce que Windows Server n'a pas d'origine
-        shell: powershell
-        run: Install-WindowsFeature qWave | Format-Table
-      - name: Electron et decodeur Opus
+      - name: Decodeur Opus et lecteur de DLL
         working-directory: discord_voice/tests/vrai-moteur
-        run: npm install --no-save --no-package-lock electron@37.2.0 opus-decoder@0.7.12
+        run: |
+          npm install --no-save --no-package-lock opus-decoder@0.7.12
+          python -m pip install --quiet pefile==2024.8.26
       - name: Mesure avant et apres
         working-directory: discord_voice/tests/vrai-moteur
-        shell: pwsh
-        run: |
-          $env:ELECTRON = (Resolve-Path node_modules/electron/dist/electron.exe).Path
-          node essai.js ${{ matrix.version }} ${{ matrix.empreinte }}
+        run: node essai.js ${{ matrix.version }} ${{ matrix.empreinte }}
