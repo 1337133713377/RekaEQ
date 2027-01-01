@@ -24,6 +24,15 @@ jobs:
       - name: Installation avec PowerShell 7
         shell: pwsh
         run: pwsh -NoProfile -File discord_voice/tests/essai-installation.ps1
+      - name: Double-clic sur installer.cmd
+        shell: powershell
+        run: |
+          $base = "$env:RUNNER_TEMP\un dossier avec espaces"
+          $module = "$base\Discord\app-1.0.1\modules\discord_voice-1\discord_voice"
+          New-Item -ItemType Directory -Force $module | Out-Null
+          Copy-Item discord_voice\tests\faux-module\index.js $module
+          '' | & .\discord_voice\installer.cmd -Base $base
+          if (-not (Test-Path "$module\reka-envoi.js")) { throw 'rien n''a ete installe' }
 
   # Le vrai moteur de Discord, pris chez Discord le temps de l'essai, avec un micro et un serveur simules sur la machine.
   vrai-moteur:

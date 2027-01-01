@@ -42,13 +42,15 @@ inconnue n'est pas changée, et l'installateur le dit.
 ## Installer
 
 1. Quitte Discord complètement : clic droit sur son icône près de l'horloge, **Quitter**.
-2. Ouvre **PowerShell** et colle :
+2. [Télécharge le dépôt](https://github.com/1337133713377/RekaEQ/archive/HEAD.zip), extrais tout, ouvre le dossier `discord_voice` et double-clique
+   sur **`installer.cmd`**. Il trouve tout seul le module de Discord : rien à copier à la main.
+3. Relance Discord.
+
+Ou, sans rien télécharger à la main, dans **PowerShell** :
 
 ```powershell
 $d = "$env:TEMP\reka-discord"; New-Item -ItemType Directory -Force $d | Out-Null; foreach ($f in 'installer.ps1', 'reka-envoi.js') { Invoke-WebRequest "https://raw.githubusercontent.com/1337133713377/RekaEQ/HEAD/discord_voice/$f" -OutFile "$d\$f" -UseBasicParsing }; powershell -ExecutionPolicy Bypass -File "$d\installer.ps1"
 ```
-
-3. Relance Discord.
 
 L'installateur change `index.js` (une ligne) et `discord_voice.node` (deux à quatre octets), et garde les deux originaux à côté
 (`.avant-reka`). La signature de Discord sur le moteur n'est alors plus valable. Recommence après une mise à jour de Discord.
