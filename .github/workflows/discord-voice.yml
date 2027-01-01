@@ -1,0 +1,26 @@
+# L'ajout pour Discord : essais avec un faux moteur, et installation dans une fausse arborescence, comme sur un PC.
+name: Ajout Discord
+
+on:
+  push:
+    paths:
+      - "discord_voice/**"
+      - ".github/workflows/discord-voice.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  essais:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: node discord_voice/tests/essai.js
+      - name: Installation avec le PowerShell de Windows
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File discord_voice/tests/essai-installation.ps1
+      - name: Installation avec PowerShell 7
+        shell: pwsh
+        run: pwsh -NoProfile -File discord_voice/tests/essai-installation.ps1

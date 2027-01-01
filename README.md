@@ -50,6 +50,8 @@ Discord prend la musique pour du bruit et l'efface. Dans **Paramètres → Voix 
 
 ### Si ton Discord envoie en stéréo
 
+Le dossier [`discord_voice`](discord_voice/README.md) contient un ajout qui le permet, avec ses avertissements.
+
 Les réglages « Discord stéréo » de REKA Music profitent de la largeur et du grave profond, que le mono d'un Discord ordinaire perd.
 Ils ne servent que si tes amis reçoivent vraiment de la stéréo : fais-leur écouter un son d'un seul côté pour le vérifier.
 
