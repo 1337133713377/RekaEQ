@@ -48,6 +48,19 @@ Discord prend la musique pour du bruit et l'efface. Dans **Paramètres → Voix 
   si le serveur est boosté ;
 - **Sensibilité** : coupe le réglage automatique et mets le curseur tout à gauche, sinon la musique seule ne passe pas.
 
+### Si ton Discord envoie en stéréo
+
+Les réglages « Discord stéréo » de REKA Music profitent de la largeur et du grave profond, que le mono d'un Discord ordinaire perd.
+Ils ne servent que si tes amis reçoivent vraiment de la stéréo : fais-leur écouter un son d'un seul côté pour le vérifier.
+
+Mesuré sur trois morceaux avec le codec de Discord (Opus) :
+
+| | Mono, 64 kb/s, mode voix | Stéréo, mode musique, dès 128 kb/s |
+| --- | --- | --- |
+| 28 à 45 Hz | -6 dB | intact |
+| 45 à 70 Hz | -1,4 dB | intact |
+| Largeur stéréo | perdue | intacte |
+
 ## Régler sur ma voix
 
 Dans REKA Voice, ce bouton écoute dix secondes de parole normale, puis règle tout seul : le côté où se trouve ton micro, son gain, la
@@ -61,7 +74,8 @@ ventilateur allumé et musique coupée. Choisis d'abord ton style (« Radio FM �
 **Son XXL** (REKA Music) :
 
 - **Impact** fait claquer les attaques : grosse caisse, caisse claire, percussions ;
-- **Sub** crée l'octave sous la basse. C'est pour **ton retour** : Discord l'efface, un bon casque ou un caisson la rend ;
+- **Sub** crée l'octave sous la basse. Elle s'entend avec un bon casque ou un caisson. Un Discord ordinaire la
+  baisse d'environ 6 dB ;
 - **Basses** renforce le grave profond ; **Rondeur** ajoute ses harmoniques, qui s'entendent même sur un téléphone ou de petits
   écouteurs, là où le grave profond disparaît ;
 - **Clarté** recrée des aigus sur un morceau terne ou compressé ; **Densité** remplit le son sur quatre bandes.

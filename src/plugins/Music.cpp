@@ -16,6 +16,8 @@ static std::vector<Preset> musicPresets() {
     return {
         {n("Apple Music : gros son"), {}},
         {n("Apple Music : basses énormes"), {{"impact", 80}, {"sub", 60}, {"bass", 90}, {"punch", 85}, {"clarity", 50}, {"density", 50}, {"target", -18}}},
+        {n("Discord stéréo : pleine qualité"), {{"impact", 75}, {"sub", 50}, {"bass", 60}, {"punch", 30}, {"clarity", 50}, {"density", 35}, {"width", 125}, {"target", -18}}},
+        {n("Discord stéréo : impact maximum"), {{"impact", 100}, {"sub", 75}, {"bass", 70}, {"punch", 35}, {"clarity", 60}, {"density", 40}, {"width", 135}, {"target", -17}}},
         {n("Retour casque : impact maximum"), {{"impact", 100}, {"sub", 70}, {"bass", 65}, {"punch", 40}, {"clarity", 60}, {"density", 45}, {"width", 115}, {"target", -15}}},
         {n("Rap / trap"), {{"impact", 75}, {"sub", 45}, {"bass", 75}, {"punch", 80}, {"clarity", 40}, {"density", 45}, {"target", -18}}},
         {n("Électro / soirée"), {{"impact", 80}, {"sub", 35}, {"bass", 65}, {"punch", 55}, {"clarity", 60}, {"density", 65}, {"target", -16}, {"duck", 10}, {"release", 900}}},

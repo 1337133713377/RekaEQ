@@ -7,7 +7,7 @@ using namespace juce;
 void addMusicParameters(Layout& l, float defaultDuckDb) {
     addBool(l, "enhance_on", "Son XXL", true);
     addFloat(l, "impact", "Impact", 0, 100, 60, "%", 0);
-    addFloat(l, "sub", "Sub (retour casque)", 0, 100, 25, "%", 0);
+    addFloat(l, "sub", "Sub", 0, 100, 25, "%", 0);
     addFloat(l, "bass", "Basses", 0, 100, 55, "%", 0);
     addFloat(l, "punch", "Rondeur des basses", 0, 100, 50, "%", 0);
     addFloat(l, "clarity", "Clarté", 0, 100, 45, "%", 0);

@@ -151,8 +151,8 @@ private:
     Envelope level_;
 };
 
-// Crée l'octave du dessous de la basse (28 à 60 Hz). Discord l'efface, mais un casque ou un caisson la rend bien :
-// c'est pour le retour. Le signe est inversé une période sur deux, ce qui divise la fréquence par deux.
+// Crée l'octave du dessous de la basse (28 à 60 Hz). Un Discord ordinaire la baisse d'environ 6 dB ; en
+// stéréo et en mode musique, elle passe entière. Un casque ou un caisson la rend bien. Le signe est inversé une période sur deux, ce qui divise la fréquence par deux.
 class SubOctave {
 public:
     void prepare(double sampleRate) {
