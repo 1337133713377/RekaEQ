@@ -24,3 +24,30 @@ jobs:
       - name: Installation avec PowerShell 7
         shell: pwsh
         run: pwsh -NoProfile -File discord_voice/tests/essai-installation.ps1
+
+  # Le vrai moteur de Discord, pris chez Discord le temps de l'essai, avec un micro et un serveur simules sur la machine.
+  vrai-moteur:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: 9275
+            empreinte: bc25fd0fe095743db4520ccffce18880905deb7ce93876833e29ca03a01e55e4
+          - version: 9174
+            empreinte: 26e6ef3094582c5c176640d0474d925bca0d5d5870b9b67d5fd15757c25be7c6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ce que Windows Server n'a pas d'origine
+        shell: powershell
+        run: Install-WindowsFeature qWave, Server-Media-Foundation | Format-Table
+      - name: Electron et decodeur Opus
+        working-directory: discord_voice/tests/vrai-moteur
+        run: npm install --no-save --no-package-lock electron@37.2.0 opus-decoder@0.7.12
+      - name: Mesure avant et apres
+        working-directory: discord_voice/tests/vrai-moteur
+        shell: pwsh
+        run: |
+          $env:ELECTRON = (Resolve-Path node_modules/electron/dist/electron.exe).Path
+          node essai.js ${{ matrix.version }} ${{ matrix.empreinte }}

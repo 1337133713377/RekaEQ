@@ -14,6 +14,10 @@ const REGLAGES = {
   seuil: -75, // dB
 };
 
+// Pertes reseau annoncees a Opus (10 %). Il se prepare alors aux paquets perdus : environ 40 % de degats en moins quand il y
+// en a, et aucune difference audible sinon. Mesure a 510 kb/s.
+const PERTES = 0.1;
+
 const estObjet = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 const possede = (objet, cle) => Object.prototype.hasOwnProperty.call(objet, cle);
 
@@ -45,9 +49,11 @@ function ameliorerConnexion(options) {
     // Avec la correction d'erreurs, Opus peut passer en mode voix quand le reseau perd des paquets.
     sortie.fec = false;
     sortie.dtx = false; // n'arrete pas l'envoi pendant les passages calmes
+    sortie.packetLossRate = PERTES;
   }
   if (possede(sortie, 'fec')) sortie.fec = false;
   if (possede(sortie, 'dtx')) sortie.dtx = false;
+  if (possede(sortie, 'packetLossRate')) sortie.packetLossRate = PERTES;
 
   // Le debit arrive par deux chemins : le second, oublie, remettrait celui du salon pendant l'appel.
   if (sortie.encodingVoiceBitRate > 0) sortie.encodingVoiceBitRate = REGLAGES.debit;
@@ -95,12 +101,22 @@ function brancher(moteur) {
     const generales = moteur.setTransportOptions;
     if (typeof Connexion !== 'function') throw new Error('VoiceConnection introuvable');
 
+    // Discord recent : deux plafonds sur le micro, en canaux (1 = mono) et en frequence. Zero : pas de plafond.
+    const plafonds = ['setVoiceChannelCountCap', 'setVoiceSampleRateCap']
+      .filter((nom) => typeof moteur[nom] === 'function')
+      .map((nom) => {
+        const poser = moteur[nom];
+        const retirer = () => poser.call(moteur, 0);
+        moteur[nom] = retirer;
+        return retirer;
+      });
+
     // Le moteur demarre avec l'echo, le bruit et le gain automatique allumes, donc en mono, jusqu'a ce qu'on lui dise le
     // contraire. On le lui dit tout de suite, puis avant chaque appel, sans attendre Discord.
     const garderLaStereo = () => {
-      if (typeof generales !== 'function') return;
       try {
-        generales.call(moteur, Object.fromEntries(TRAITEMENTS.map((cle) => [cle, false])));
+        if (typeof generales === 'function') generales.call(moteur, Object.fromEntries(TRAITEMENTS.map((cle) => [cle, false])));
+        plafonds.forEach((retirer) => retirer());
       } catch (erreur) {
         console.error('REKA : traitements non coupes', erreur);
       }

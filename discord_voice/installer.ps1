@@ -4,7 +4,9 @@
 #   powershell -ExecutionPolicy Bypass -File installer.ps1 -Retirer   remettre comme avant
 #   powershell -ExecutionPolicy Bypass -File installer.ps1 -Verifier  dire seulement si tes micros sont en stereo
 #
-# Une seule ligne est ajoutee a la fin de index.js. L'original est garde a cote : index.js.avant-reka
+# Deux changements, chacun avec l'original garde a cote (.avant-reka) :
+#   index.js            une ligne ajoutee a la fin, qui charge reka-envoi.js
+#   discord_voice.node  un saut rendu systematique : le micro prend le chemin sans traitement du partage d'ecran
 param(
     [switch]$Retirer,
     [switch]$Verifier,
@@ -52,6 +54,40 @@ function Montrer-Micros {
     }
 }
 
+# Le traitement du micro de Discord est toujours actif, meme quand tout est coupe dans les reglages : son en mono, rien sous
+# 80 Hz, un creux a 8 kHz. Le moteur sait deja s'en passer pour le partage d'ecran : "si ce n'est pas le micro, sauter".
+# On remplace ce saut conditionnel (0F 84 ou 0F 85) par un saut tout court (90 E9), vers le meme endroit.
+$latin = [Text.Encoding]::GetEncoding(28591) # un caractere par octet
+$regles = [Text.RegularExpressions.RegexOptions]'Singleline, CultureInvariant'
+$saut = '(?<saut>\x0F[\x84\x85]|\x90\xE9)'
+$passages = @(
+    # juste avant "si le son est muet depuis plus de 9 trames"
+    "[\x84\x85].$saut.{4}.{0,16}?\xE8.{4}\x84\xC0\x74.\x83(?:[\x78-\x7F].|[\xB8-\xBF].{4})\x09\x0F\x8F"
+    # le meme, quand Krisp est allume (versions recentes)
+    "\x88\x48.[\x84\x85].$saut.{4}\x4C\x8D.\x34\x8B.\x34"
+)
+
+# Rend 'corrige', 'deja' ou 'inconnu'. Un moteur inconnu n'est pas touche.
+function Corriger-Moteur($fichier) {
+    $octets = [IO.File]::ReadAllBytes($fichier)
+    $texte = $latin.GetString($octets)
+    $principal = [regex]::Matches($texte, $passages[0], $regles)
+    $second = [regex]::Matches($texte, $passages[1], $regles)
+    if ($principal.Count -ne 1 -or $second.Count -gt 1) { return 'inconnu' }
+    $change = $false
+    foreach ($trouve in @($principal) + @($second)) {
+        $position = $trouve.Groups['saut'].Index
+        if ($octets[$position] -eq 0x90) { continue }
+        $octets[$position] = 0x90
+        $octets[$position + 1] = 0xE9
+        $change = $true
+    }
+    if (-not $change) { return 'deja' }
+    Copy-Item -LiteralPath $fichier -Destination "$fichier.avant-reka" -Force
+    [IO.File]::WriteAllBytes($fichier, $octets)
+    return 'corrige'
+}
+
 if ($Verifier) { Montrer-Micros; exit 0 }
 if (-not $Retirer -and -not (Test-Path -LiteralPath $source)) { throw "reka-envoi.js doit etre a cote de ce script." }
 if (Get-Process -Name 'Discord*' -ErrorAction SilentlyContinue) {
@@ -72,11 +108,16 @@ foreach ($index in $modules) {
     $dossier = $index.DirectoryName
     $sauvegarde = "$($index.FullName).avant-reka"
     $copie = Join-Path $dossier 'reka-envoi.js'
+    $moteur = Join-Path $dossier 'discord_voice.node'
 
     if ($Retirer) {
         if (Test-Path -LiteralPath $sauvegarde) {
             Copy-Item -LiteralPath $sauvegarde -Destination $index.FullName -Force
             Remove-Item -LiteralPath $sauvegarde
+        }
+        if (Test-Path -LiteralPath "$moteur.avant-reka") {
+            Copy-Item -LiteralPath "$moteur.avant-reka" -Destination $moteur -Force
+            Remove-Item -LiteralPath "$moteur.avant-reka"
         }
         if (Test-Path -LiteralPath $copie) { Remove-Item -LiteralPath $copie }
         Write-Host "Retire : $dossier"
@@ -95,6 +136,13 @@ foreach ($index in $modules) {
     }
     Copy-Item -LiteralPath $source -Destination $copie -Force
     Write-Host "Installe : $dossier"
+    $etat = if (Test-Path -LiteralPath $moteur) { Corriger-Moteur $moteur } else { 'inconnu' }
+    if ($etat -eq 'inconnu') {
+        Write-Host '  ATTENTION : cette version du moteur n''est pas reconnue et n''a pas ete changee. Avec elle, le son peut rester en'
+        Write-Host '  mono et sans basses. Regarde si une version plus recente de ce script existe.'
+    } else {
+        Write-Host '  Moteur : le micro passe sans traitement, en stereo.'
+    }
 }
 if (-not $Retirer) {
     Montrer-Micros

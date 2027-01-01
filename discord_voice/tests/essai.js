@@ -32,8 +32,11 @@ class VoiceConnection {
   setSelfMute(m) { this.muet = m; return this.muet; }
   destroy() { return this.args; }
 }
+const plafonds = {};
 const faux = {
   VoiceConnection,
+  setVoiceChannelCountCap(n) { assert.strictEqual(this, faux); plafonds.canaux = n; },
+  setVoiceSampleRateCap(n) { plafonds.frequence = n; },
   setTransportOptions(o, ...reste) { assert.strictEqual(this, faux); generales.push([o, ...reste]); return 7; },
 };
 if (process.env.VERROUILLE) Object.defineProperty(faux, 'VoiceConnection', {writable: false});
@@ -48,6 +51,7 @@ if (!process.argv[2]) { reka.brancher(moteur); reka.brancher(moteur); } // deux 
 // Ce que le vrai moteur a d'allume au demarrage, et qui suffit a le faire passer en mono.
 const COUPES = {echoCancellation: false, noiseSuppression: false, automaticGainControl: false, noiseCancellation: false};
 const auDemarrage = generales.splice(0);
+const plafondsAuDemarrage = {...plafonds};
 
 const discord = Object.freeze({
   audioEncoder: Object.freeze({type: 120, name: 'opus', freq: 48000, pacsize: 960, channels: 1, rate: 64000}),
@@ -63,6 +67,12 @@ const dernier = () => recu[recu.length - 1];
 const essais = {
   'traitements coupes des le demarrage, une seule fois': () => assert.deepStrictEqual(auDemarrage, [[COUPES]]),
   'et de nouveau avant chaque appel': () => assert.deepStrictEqual(avantAppel, [[COUPES]]),
+  'plafonds de canaux et de frequence toujours leves': () => {
+    assert.deepStrictEqual(plafondsAuDemarrage, {canaux: 0, frequence: 0});
+    moteur.setVoiceChannelCountCap(1);
+    moteur.setVoiceSampleRateCap(16000);
+    assert.deepStrictEqual(plafonds, {canaux: 0, frequence: 0});
+  },
   'moteur pas encore pret : aucun plantage': () => {
     const e = console.error; console.error = () => {};
     const pasPret = {VoiceConnection, setTransportOptions() { throw new Error('pas pret'); }, createVoiceConnectionWithOptions: () => new VoiceConnection('2')};
@@ -79,7 +89,7 @@ const essais = {
   'musique seule jamais coupee': () => assert.deepStrictEqual(dernier().inputModeOptions, {vadThreshold: -75, vadAutoThreshold: -1, vadUseKrisp: false, vadLeading: 5, vadTrailing: 100, pttReleaseDelay: 20}),
   'le reste est intact': () => {
     const o = dernier();
-    assert.deepStrictEqual([o.callBitRate, o.inputMode, o.packetLossRate, o.audioDecoders, o.audioEncoder.type, o.audioEncoder.name], [600000, 1, 0.3, [1], 120, 'opus']);
+    assert.deepStrictEqual([o.callBitRate, o.inputMode, o.packetLossRate, o.audioDecoders, o.audioEncoder.type, o.audioEncoder.name], [600000, 1, 0.1, [1], 120, 'opus']);
     assert.strictEqual(discord.audioEncoder.channels, 1);
   },
   'option sans rapport : telle quelle': () => { c.setTransportOptions({inputMode: 2}); assert.deepStrictEqual(dernier(), {inputMode: 2}); },

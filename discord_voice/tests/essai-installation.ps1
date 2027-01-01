@@ -14,12 +14,21 @@ Verifier 'sans Discord : rien a faire, dit clairement' ($code -eq 1)
 
 $modele = Join-Path $ici 'faux-module/index.js'
 $dossiers = "$base/Discord/app-1.0.9174/modules/discord_voice-1/discord_voice", "$base/DiscordCanary/app-1.0.300/modules/discord_voice"
+# Un faux moteur : du hasard, avec les deux passages a changer (octets ecrits pour l'essai).
+function Octets($hexa) { [byte[]]($hexa -split ' ' | ForEach-Object { [Convert]::ToByte($_, 16) }) }
+$hasard = New-Object byte[] 300000
+(New-Object Random 7).NextBytes($hasard)
+$second = Octets '88 48 10 85 DB 0F 85 E1 01 00 00 4C 8D 6F 34 8B 47 34'
+$principal = Octets '85 DB 0F 85 65 01 00 00 4C 8D 6F 34 48 89 F9 E8 01 02 03 04 84 C0 74 0D 83 BE 80 02 00 00 09 0F 8F 39 01 00 00'
+[byte[]]$faux = $hasard + $second + $hasard + $principal + $hasard
 foreach ($d in $dossiers) {
     New-Item -ItemType Directory -Force "$d/node_modules/autre" | Out-Null
     Copy-Item $modele "$d/index.js"
+    [IO.File]::WriteAllBytes("$d/discord_voice.node", $faux)
     Set-Content "$d/node_modules/autre/index.js" "// discord_voice.node : pas a toucher"
 }
 $original = Empreinte $modele
+$moteurOriginal = Empreinte "$($dossiers[0])/discord_voice.node"
 Lancer
 foreach ($d in $dossiers) {
     Verifier "installe : $($d.Substring($base.Length))" ((Test-Path "$d/reka-envoi.js") -and (Get-Content "$d/index.js" -Raw).TrimEnd().EndsWith('.brancher(module.exports);'))
@@ -27,6 +36,15 @@ foreach ($d in $dossiers) {
     Verifier 'bibliotheques intactes' (-not (Get-Content "$d/node_modules/autre/index.js" -Raw).Contains('brancher'))
 }
 $d = $dossiers[0]
+$moteur = [IO.File]::ReadAllBytes("$d/discord_voice.node")
+$changes = @(0..($faux.Length - 1) | Where-Object { $faux[$_] -ne $moteur[$_] })
+Verifier 'moteur : deux sauts changes, rien d''autre' ($moteur.Length -eq $faux.Length -and $changes.Count -eq 4)
+Verifier 'moteur : memes destinations' (($moteur[300005..300010] -join ' ') -eq '144 233 225 1 0 0')
+Verifier 'moteur d''origine garde' ((Empreinte "$d/discord_voice.node.avant-reka") -eq $moteurOriginal)
+[IO.File]::WriteAllBytes("$($dossiers[1])/discord_voice.node", $hasard)
+Lancer
+Verifier 'moteur inconnu : pas touche' ((Get-Item "$($dossiers[1])/discord_voice.node").Length -eq $hasard.Length)
+Verifier 'deux fois : la sauvegarde du moteur reste l''original' ((Empreinte "$d/discord_voice.node.avant-reka") -eq $moteurOriginal)
 if (Get-Command node -ErrorAction SilentlyContinue) {
     node (Join-Path $ici 'essai.js') $d | Out-Host
     Verifier 'le module installe passe les essais' ($LASTEXITCODE -eq 0)
@@ -42,6 +60,7 @@ Verifier "ancienne version remplacee a partir de l'original" ((Empreinte "$d/ind
 
 Lancer -Retirer
 Verifier 'retire : comme avant' (((Empreinte "$d/index.js") -eq $original) -and -not (Test-Path "$d/reka-envoi.js") -and -not (Test-Path "$d/index.js.avant-reka"))
+Verifier 'moteur remis comme avant' (((Empreinte "$d/discord_voice.node") -eq $moteurOriginal) -and -not (Test-Path "$d/discord_voice.node.avant-reka"))
 
 # Lecture du format des micros : de faux micros, dans le registre de l'utilisateur. Windows seulement.
 if (Test-Path 'HKCU:\Software') {
